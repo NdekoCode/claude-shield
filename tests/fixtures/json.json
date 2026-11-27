@@ -1,0 +1,204 @@
+{
+  "cases": [
+    {
+      "name": "empty object",
+      "hex": "7b7d",
+      "expected": "{}\n"
+    },
+    {
+      "name": "empty list",
+      "hex": "5b5d",
+      "expected": "[]\n"
+    },
+    {
+      "name": "nested empties",
+      "hex": "7b2261223a207b7d2c202262223a205b5d2c202263223a205b7b7d2c205b5d5d7d",
+      "expected": "{\n  \"a\": {},\n  \"b\": [],\n  \"c\": [\n    {},\n    []\n  ]\n}\n"
+    },
+    {
+      "name": "small integers",
+      "hex": "7b2261223a20312c202262223a202d352c202263223a20307d",
+      "expected": "{\n  \"a\": 1,\n  \"b\": -5,\n  \"c\": 0\n}\n"
+    },
+    {
+      "name": "minus zero integer",
+      "hex": "2d30",
+      "expected": "error"
+    },
+    {
+      "name": "minus zero float",
+      "hex": "2d302e30",
+      "expected": "-0.0\n"
+    },
+    {
+      "name": "exponent integer",
+      "hex": "314535",
+      "expected": "100000.0\n"
+    },
+    {
+      "name": "trailing zero",
+      "hex": "312e3530",
+      "expected": "1.5\n"
+    },
+    {
+      "name": "small float",
+      "hex": "31652d3035",
+      "expected": "1e-05\n"
+    },
+    {
+      "name": "small fixed float",
+      "hex": "302e30303031",
+      "expected": "0.0001\n"
+    },
+    {
+      "name": "big float",
+      "hex": "31653136",
+      "expected": "1e+16\n"
+    },
+    {
+      "name": "long float",
+      "hex": "3132333435363738393031323334353638302e30",
+      "expected": "1.2345678901234568e+17\n"
+    },
+    {
+      "name": "max float",
+      "hex": "312e3739373639333133343836323331353765333038",
+      "expected": "1.7976931348623157e+308\n"
+    },
+    {
+      "name": "min float",
+      "hex": "35652d333234",
+      "expected": "5e-324\n"
+    },
+    {
+      "name": "tenth",
+      "hex": "302e31",
+      "expected": "0.1\n"
+    },
+    {
+      "name": "half",
+      "hex": "322e35",
+      "expected": "2.5\n"
+    },
+    {
+      "name": "float underflow",
+      "hex": "31652d343030",
+      "expected": "0.0\n"
+    },
+    {
+      "name": "two to the 63",
+      "hex": "39323233333732303336383534373735383038",
+      "expected": "9223372036854775808\n"
+    },
+    {
+      "name": "u64 max",
+      "hex": "3138343436373434303733373039353531363135",
+      "expected": "18446744073709551615\n"
+    },
+    {
+      "name": "two to the 64",
+      "hex": "3138343436373434303733373039353531363136",
+      "expected": "error"
+    },
+    {
+      "name": "below i64 min",
+      "hex": "2d39323233333732303336383534373735383039",
+      "expected": "error"
+    },
+    {
+      "name": "i64 min",
+      "hex": "2d39323233333732303336383534373735383038",
+      "expected": "-9223372036854775808\n"
+    },
+    {
+      "name": "float overflow",
+      "hex": "3165343030",
+      "expected": "error"
+    },
+    {
+      "name": "NaN",
+      "hex": "7b2261223a204e614e7d",
+      "expected": "error"
+    },
+    {
+      "name": "minus Infinity",
+      "hex": "5b2d496e66696e6974795d",
+      "expected": "error"
+    },
+    {
+      "name": "duplicate keys",
+      "hex": "7b2261223a20312c202262223a20322c202261223a20337d",
+      "expected": "{\n  \"a\": 3,\n  \"b\": 2\n}\n"
+    },
+    {
+      "name": "lone surrogate",
+      "hex": "225c756438303022",
+      "expected": "error"
+    },
+    {
+      "name": "surrogate pair",
+      "hex": "225c75643833645c756465303022",
+      "expected": "\"😀\"\n"
+    },
+    {
+      "name": "byte order mark",
+      "hex": "efbbbf7b7d",
+      "expected": "error"
+    },
+    {
+      "name": "invalid UTF-8",
+      "hex": "7b2261223a2022ff227d",
+      "expected": "error"
+    },
+    {
+      "name": "raw control character",
+      "hex": "2261096222",
+      "expected": "error"
+    },
+    {
+      "name": "escaped control characters",
+      "hex": "225c75303030315c745c6e5c725c625c665c75303031665c753030376622",
+      "expected": "\"\\u0001\\t\\n\\r\\b\\f\\u001f\"\n"
+    },
+    {
+      "name": "non-ASCII",
+      "hex": "7b22cea9223a2022e697a5e69cac20f09f9880227d",
+      "expected": "{\n  \"Ω\": \"日本 😀\"\n}\n"
+    },
+    {
+      "name": "escaped non-ASCII",
+      "hex": "225c75303361395c753230323822",
+      "expected": "\"Ω \"\n"
+    },
+    {
+      "name": "quotes and slashes",
+      "hex": "22615c22625c5c635c2f6422",
+      "expected": "\"a\\\"b\\\\c/d\"\n"
+    },
+    {
+      "name": "constants",
+      "hex": "5b747275652c2066616c73652c206e756c6c5d",
+      "expected": "[\n  true,\n  false,\n  null\n]\n"
+    },
+    {
+      "name": "spaces everywhere",
+      "hex": "207b20226122203a205b2031202c2032205d202c20226222203a207b207d207d20",
+      "expected": "{\n  \"a\": [\n    1,\n    2\n  ],\n  \"b\": {}\n}\n"
+    },
+    {
+      "name": "deep nesting",
+      "hex": "5b5b5b5b2278225d5d5d2c207b226b223a205b7b227a223a207b2279223a205b312e305d7d7d5d7d5d",
+      "expected": "[\n  [\n    [\n      [\n        \"x\"\n      ]\n    ]\n  ],\n  {\n    \"k\": [\n      {\n        \"z\": {\n          \"y\": [\n            1.0\n          ]\n        }\n      }\n    ]\n  }\n]\n"
+    },
+    {
+      "name": "number in a string",
+      "hex": "7b226e223a20222d30222c20226d223a20223165343030227d",
+      "expected": "{\n  \"n\": \"-0\",\n  \"m\": \"1e400\"\n}\n"
+    },
+    {
+      "name": "key order",
+      "hex": "7b227a657461223a20312c2022616c706861223a20322c20226d6964223a207b2262223a20312c202261223a20327d7d",
+      "expected": "{\n  \"zeta\": 1,\n  \"alpha\": 2,\n  \"mid\": {\n    \"b\": 1,\n    \"a\": 2\n  }\n}\n"
+    }
+  ]
+}

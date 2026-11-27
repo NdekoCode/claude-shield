@@ -1,0 +1,395 @@
+{
+  "command_signature": [
+    {
+      "command": "npm test",
+      "signature": "npm test"
+    },
+    {
+      "command": "npm test -- --watch=false",
+      "signature": "npm test"
+    },
+    {
+      "command": "cd app && npm run build 2>&1 | tail -n 40",
+      "signature": "npm run build"
+    },
+    {
+      "command": "CI=1 time pytest -x tests/test_a.py",
+      "signature": "pytest tests/test_a.py"
+    },
+    {
+      "command": "python3 -m pytest -q tests",
+      "signature": "python3 pytest tests"
+    },
+    {
+      "command": "pytest tests/test_a.py",
+      "signature": "pytest tests/test_a.py"
+    },
+    {
+      "command": "pytest tests/test_b.py",
+      "signature": "pytest tests/test_b.py"
+    },
+    {
+      "command": "",
+      "signature": ""
+    },
+    {
+      "command": "   ",
+      "signature": ""
+    },
+    {
+      "command": "A=1 B=2",
+      "signature": "A=1 B=2"
+    },
+    {
+      "command": "sudo env FOO=bar /usr/local/bin/cargo test --all one two three",
+      "signature": "cargo test one"
+    },
+    {
+      "command": "echo 'unclosed",
+      "signature": "echo 'unclosed"
+    },
+    {
+      "command": "grep \"a b\" 'c d' e\\ f",
+      "signature": "grep a b c d"
+    },
+    {
+      "command": "ls 2>/dev/null >out.txt a b",
+      "signature": "ls a b"
+    },
+    {
+      "command": "x; y || z",
+      "signature": "z"
+    },
+    {
+      "command": "git commit -m \"Ω 日本\"",
+      "signature": "git commit Ω 日本"
+    },
+    {
+      "command": "python -m",
+      "signature": "python"
+    },
+    {
+      "command": "python3.12 -m http.server 8000",
+      "signature": "python3.12 http.server 8000"
+    },
+    {
+      "command": "a|b",
+      "signature": "a"
+    },
+    {
+      "command": "./scripts/run.sh --fast arg",
+      "signature": "run.sh arg"
+    },
+    {
+      "command": "A=1 B=2 ",
+      "signature": "A=1 B=2"
+    },
+    {
+      "command": "VAR=vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv",
+      "signature": "VAR=vvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvvv"
+    },
+    {
+      "command": "echo \"a\\$b\" \"c\\\"d\" 'e\\f'",
+      "signature": "echo a\\$b c\"d"
+    },
+    {
+      "command": "cmd \"unterminated\\",
+      "signature": "cmd \"unterminated\\"
+    },
+    {
+      "command": "tool/ sub",
+      "signature": " sub"
+    },
+    {
+      "command": "/ ",
+      "signature": ""
+    },
+    {
+      "command": "nice -n 10 make test",
+      "signature": "-n 10 make"
+    },
+    {
+      "command": "echo #x y",
+      "signature": "echo #x y"
+    },
+    {
+      "command": "make test # comment",
+      "signature": "make test #"
+    }
+  ],
+  "noisy_suggestion": [
+    {
+      "command": "npm test",
+      "suggestion": "set -o pipefail; npm test 2>&1 | tail -n 40"
+    },
+    {
+      "command": "npm test 2>&1 | tail -n 40",
+      "suggestion": null
+    },
+    {
+      "command": "pytest -q",
+      "suggestion": null
+    },
+    {
+      "command": "pytest -s",
+      "suggestion": "set -o pipefail; pytest -s 2>&1 | tail -n 40"
+    },
+    {
+      "command": "python -m pytest -s tests/",
+      "suggestion": "set -o pipefail; python -m pytest -s tests/ 2>&1 | tail -n 40"
+    },
+    {
+      "command": "pytest -s -q",
+      "suggestion": null
+    },
+    {
+      "command": "cargo test > out.txt",
+      "suggestion": null
+    },
+    {
+      "command": "cargo clippy 2>&1",
+      "suggestion": "set -o pipefail; cargo clippy --message-format=short 2>&1 | tail -n 40"
+    },
+    {
+      "command": "go test ./... 2>&1 -v",
+      "suggestion": "set -o pipefail; go test ./... -v 2>&1 | tail -n 40"
+    },
+    {
+      "command": "npm test >&2",
+      "suggestion": "set -o pipefail; npm test 2>&1 | tail -n 40"
+    },
+    {
+      "command": "cargo test 2>&1 > out.txt",
+      "suggestion": null
+    },
+    {
+      "command": "npm test >&-",
+      "suggestion": null
+    },
+    {
+      "command": "npx vitest --reporter=dot",
+      "suggestion": null
+    },
+    {
+      "command": "rtk npm test",
+      "suggestion": null
+    },
+    {
+      "command": "git log",
+      "suggestion": "git log --oneline -n 20"
+    },
+    {
+      "command": "git log -n 5",
+      "suggestion": null
+    },
+    {
+      "command": "git log --oneline | head",
+      "suggestion": null
+    },
+    {
+      "command": "ls -la",
+      "suggestion": null
+    },
+    {
+      "command": "git status",
+      "suggestion": null
+    },
+    {
+      "command": "  pnpm run build  ",
+      "suggestion": "set -o pipefail; pnpm run build 2>&1 | tail -n 40"
+    },
+    {
+      "command": "yarn lint",
+      "suggestion": "set -o pipefail; yarn lint 2>&1 | tail -n 40"
+    },
+    {
+      "command": "bun test",
+      "suggestion": "set -o pipefail; bun test 2>&1 | tail -n 40"
+    },
+    {
+      "command": "npx next build",
+      "suggestion": "set -o pipefail; npx next build 2>&1 | tail -n 40"
+    },
+    {
+      "command": "jest",
+      "suggestion": "set -o pipefail; jest 2>&1 | tail -n 40"
+    },
+    {
+      "command": "vitest run",
+      "suggestion": "set -o pipefail; vitest run 2>&1 | tail -n 40"
+    },
+    {
+      "command": "cargo clippy",
+      "suggestion": "set -o pipefail; cargo clippy --message-format=short 2>&1 | tail -n 40"
+    },
+    {
+      "command": "python -m pytest",
+      "suggestion": "set -o pipefail; python -m pytest 2>&1 | tail -n 40"
+    },
+    {
+      "command": "python3 -m pytest tests",
+      "suggestion": "set -o pipefail; python3 -m pytest tests 2>&1 | tail -n 40"
+    },
+    {
+      "command": "uv run pytest",
+      "suggestion": "set -o pipefail; uv run pytest 2>&1 | tail -n 40"
+    },
+    {
+      "command": "poetry run pytest -x",
+      "suggestion": "set -o pipefail; poetry run pytest -x 2>&1 | tail -n 40"
+    },
+    {
+      "command": "go test ./...",
+      "suggestion": "set -o pipefail; go test ./... 2>&1 | tail -n 40"
+    },
+    {
+      "command": "dotnet build",
+      "suggestion": "set -o pipefail; dotnet build 2>&1 | tail -n 40"
+    },
+    {
+      "command": "mvn package",
+      "suggestion": "set -o pipefail; mvn package 2>&1 | tail -n 40"
+    },
+    {
+      "command": "./gradlew test",
+      "suggestion": "set -o pipefail; ./gradlew test 2>&1 | tail -n 40"
+    },
+    {
+      "command": "gradle build",
+      "suggestion": "set -o pipefail; gradle build 2>&1 | tail -n 40"
+    },
+    {
+      "command": "docker build .",
+      "suggestion": "set -o pipefail; docker build . 2>&1 | tail -n 40"
+    },
+    {
+      "command": "docker compose build",
+      "suggestion": "set -o pipefail; docker compose build 2>&1 | tail -n 40"
+    },
+    {
+      "command": "git log -5",
+      "suggestion": null
+    },
+    {
+      "command": "git log --max-count=3",
+      "suggestion": null
+    },
+    {
+      "command": "cd web && npm test",
+      "suggestion": "set -o pipefail; cd web && npm test 2>&1 | tail -n 40"
+    },
+    {
+      "command": "npm test; echo done",
+      "suggestion": null
+    },
+    {
+      "command": "npm test -s",
+      "suggestion": null
+    },
+    {
+      "command": "npm test --silent",
+      "suggestion": null
+    },
+    {
+      "command": "dotnet test -v q",
+      "suggestion": "set -o pipefail; dotnet test -v q 2>&1 | tail -n 40"
+    },
+    {
+      "command": "npm testing",
+      "suggestion": null
+    },
+    {
+      "command": "git logs",
+      "suggestion": null
+    },
+    {
+      "command": "cargo test 'unclosed",
+      "suggestion": "set -o pipefail; cargo test 'unclosed 2>&1 | tail -n 40"
+    },
+    {
+      "command": "",
+      "suggestion": null
+    },
+    {
+      "command": "cargo build --release",
+      "suggestion": "set -o pipefail; cargo build --message-format=short --release 2>&1 | tail -n 40"
+    },
+    {
+      "command": "cargo clippy --message-format=human",
+      "suggestion": "set -o pipefail; cargo clippy --message-format=human 2>&1 | tail -n 40"
+    },
+    {
+      "command": "npx tsc --noEmit",
+      "suggestion": "set -o pipefail; npx tsc --pretty false --noEmit 2>&1 | tail -n 40"
+    },
+    {
+      "command": "npx tsc --pretty",
+      "suggestion": "set -o pipefail; npx tsc --pretty 2>&1 | tail -n 40"
+    },
+    {
+      "command": "cd api && cargo clippy -- -D warnings",
+      "suggestion": "set -o pipefail; cd api && cargo clippy --message-format=short -- -D warnings 2>&1 | tail -n 40"
+    }
+  ],
+  "fingerprint_pairs": [
+    {
+      "first": "FAILED test_a (0.52s)\nat 10:01:02 in /tmp/abc123/x.py",
+      "second": "FAILED test_a (1.97s)\nat 11:22:33 in /tmp/zzz999/x.py",
+      "same": true
+    },
+    {
+      "first": "3 failed, 10 passed",
+      "second": "2 failed, 11 passed",
+      "same": false
+    },
+    {
+      "first": "error at 0xDEADbeef",
+      "second": "error at 0x1234",
+      "same": true
+    },
+    {
+      "first": "took 5 ms",
+      "second": "took 12ms",
+      "same": true
+    },
+    {
+      "first": "/private/var/folders/ab/cd/T/x.py broke",
+      "second": "/var/folders/zz/T/y.py broke",
+      "same": true
+    }
+  ],
+  "error_fingerprint": [
+    {
+      "error": "",
+      "fingerprint": "e3b0c44298fc1c14"
+    },
+    {
+      "error": "x",
+      "fingerprint": "2d711642b726b044"
+    },
+    {
+      "error": "  a  \n\n b \r\n",
+      "fingerprint": "7e18f737311b2dc3"
+    },
+    {
+      "error": "Ω 日本 3.5 sec ١٢:٣٤:٥٦",
+      "fingerprint": "6849fa025293b909"
+    },
+    {
+      "error": "line 0\nline 1\nline 2\nline 3\nline 4\nline 5\nline 6\nline 7\nline 8\nline 9\nline 10\nline 11\nline 12\nline 13\nline 14\nline 15\nline 16\nline 17\nline 18\nline 19\nline 20\nline 21\nline 22\nline 23\nline 24\nline 25\nline 26\nline 27\nline 28\nline 29",
+      "fingerprint": "d50dd05fa5971c47"
+    },
+    {
+      "error": "Exit code 1\nFAILED tests/test_login.py::test_ok (0.31s)",
+      "fingerprint": "c7e4b024f87a26ef"
+    },
+    {
+      "error": "a b\fc\u001cde",
+      "fingerprint": "dbbc47f2a90b0215"
+    },
+    {
+      "error": "12:34:56.789 at 1.5s and 2 min in /tmp/q",
+      "fingerprint": "45d7867af9843b50"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+pub mod assets;
+pub mod checks;
+pub mod cli;
+pub mod cli_help;
+pub mod commands;
+pub mod config;
+pub mod cowork;
+pub mod doctor;
+pub mod error;
+pub mod hints;
+pub mod hook;
+pub mod install;
+pub mod json_value;
+pub mod jsonio;
+pub mod memory;
+pub mod numeric;
+pub mod orchestrator;
+pub mod paths;
+pub mod project;
+pub mod rules;
+pub mod savings;
+pub mod settings_file;
+pub mod shell_words;
+pub mod strings;
+pub mod system;
+pub mod tasks;
+pub mod tools;
+pub mod transcript;
+pub mod window;
+
+#[cfg(test)]
+mod testing;

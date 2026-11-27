@@ -1,0 +1,6 @@
+{
+  "description": "Sends the claude-shield rules at the start of each session. Blocks nothing.",
+  "hooks": {
+    "SessionStart": [{"hooks": [{"type": "command", "command": "sh \"${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh\"", "timeout": 10}]}]
+  }
+}

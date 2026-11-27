@@ -1,0 +1,301 @@
+{
+  "plan_steps": [
+    {
+      "text": "",
+      "ticked": 0,
+      "open": 0
+    },
+    {
+      "text": "- [x] a\n- [ ] b\n* [X] c\n  - [ ] d\n",
+      "ticked": 2,
+      "open": 2
+    },
+    {
+      "text": "-[x] no space\n",
+      "ticked": 0,
+      "open": 0
+    },
+    {
+      "text": "\t-  [x] tab\n",
+      "ticked": 1,
+      "open": 0
+    },
+    {
+      "text": "text - [x] not at start\n",
+      "ticked": 0,
+      "open": 0
+    },
+    {
+      "text": "\n\n- [x] after blank\n",
+      "ticked": 1,
+      "open": 0
+    },
+    {
+      "text": "\u001c- [x] info separator\n",
+      "ticked": 1,
+      "open": 0
+    },
+    {
+      "text": " - [x] no-break space\n",
+      "ticked": 1,
+      "open": 0
+    },
+    {
+      "text": "- [xx] two\n- [ ]\n",
+      "ticked": 0,
+      "open": 1
+    },
+    {
+      "text": "-\n[x] split\n",
+      "ticked": 1,
+      "open": 0
+    },
+    {
+      "text": " - [x] line separator\n",
+      "ticked": 1,
+      "open": 0
+    },
+    {
+      "text": "- [ ] a\r\n- [x] b\r\n",
+      "ticked": 1,
+      "open": 1
+    },
+    {
+      "text": "+ [x] plus\n- [-] dash\n",
+      "ticked": 0,
+      "open": 0
+    }
+  ],
+  "section_body": [
+    {
+      "text": "# t\n## Contract\n`api/x.ts`\n## Next\nfoo",
+      "header": "## Contract",
+      "body": "`api/x.ts`"
+    },
+    {
+      "text": "# t\nno header here",
+      "header": "## Contract",
+      "body": null
+    },
+    {
+      "text": "# t\n## Contract",
+      "header": "## Contract",
+      "body": ""
+    },
+    {
+      "text": "## Contracts\nbody\n## Next",
+      "header": "## Contract",
+      "body": "s\nbody"
+    },
+    {
+      "text": "## Contract\n\n  body  \n\n## Other\nx",
+      "header": "## Contract",
+      "body": "body"
+    },
+    {
+      "text": "## Contract x\n##No\n## Y\nz",
+      "header": "## Contract",
+      "body": "x\n##No"
+    },
+    {
+      "text": "## Blocked\n\u001c waiting \u001c\n",
+      "header": "## Blocked",
+      "body": "waiting"
+    }
+  ],
+  "epic_title": [
+    {
+      "text": "",
+      "title": null
+    },
+    {
+      "text": "no title\n",
+      "title": null
+    },
+    {
+      "text": "# Epic: build the thing\n",
+      "title": "Epic: build the thing"
+    },
+    {
+      "text": "  ## Spaced  \n",
+      "title": "Spaced"
+    },
+    {
+      "text": "#\n# second\n",
+      "title": ""
+    },
+    {
+      "text": "text\r\n# CRLF title\r\n",
+      "title": "CRLF title"
+    },
+    {
+      "text": "\u001c# separator title\n",
+      "title": "separator title"
+    },
+    {
+      "text": "line # after line separator\n",
+      "title": "after line separator"
+    },
+    {
+      "text": "#### deep ###\n",
+      "title": "deep ###"
+    },
+    {
+      "text": "﻿# bom title\n",
+      "title": null
+    }
+  ],
+  "status_facts": [
+    {
+      "lines": [
+        "?? a.txt",
+        " M b.py",
+        "A  c.rs"
+      ],
+      "prefix": "",
+      "limit": 40,
+      "facts": [
+        "- git status --short:",
+        "    ?? a.txt",
+        "     M b.py",
+        "    A  c.rs"
+      ]
+    },
+    {
+      "lines": [
+        "?? a.txt",
+        " M b.py"
+      ],
+      "prefix": "api/ ",
+      "limit": 40,
+      "facts": [
+        "- api/ git status --short:",
+        "    ?? a.txt",
+        "     M b.py"
+      ]
+    },
+    {
+      "lines": [
+        "?? f0.txt",
+        "?? f1.txt",
+        "?? f2.txt",
+        "?? f3.txt",
+        "?? f4.txt",
+        "?? f5.txt",
+        "?? f6.txt",
+        "?? f7.txt",
+        "?? f8.txt",
+        "?? f9.txt",
+        "?? f10.txt",
+        "?? f11.txt",
+        "?? f12.txt",
+        "?? f13.txt",
+        "?? f14.txt",
+        "?? f15.txt",
+        "?? f16.txt",
+        "?? f17.txt",
+        "?? f18.txt",
+        "?? f19.txt",
+        "?? f20.txt",
+        "?? f21.txt",
+        "?? f22.txt",
+        "?? f23.txt",
+        "?? f24.txt",
+        "?? f25.txt",
+        "?? f26.txt",
+        "?? f27.txt",
+        "?? f28.txt",
+        "?? f29.txt",
+        "?? f30.txt",
+        "?? f31.txt",
+        "?? f32.txt",
+        "?? f33.txt",
+        "?? f34.txt",
+        "?? f35.txt",
+        "?? f36.txt",
+        "?? f37.txt",
+        "?? f38.txt",
+        "?? f39.txt",
+        "?? f40.txt",
+        "?? f41.txt",
+        "?? f42.txt",
+        "?? f43.txt",
+        "?? f44.txt"
+      ],
+      "prefix": "",
+      "limit": 40,
+      "facts": [
+        "- git status --short:",
+        "    ?? f0.txt",
+        "    ?? f1.txt",
+        "    ?? f2.txt",
+        "    ?? f3.txt",
+        "    ?? f4.txt",
+        "    ?? f5.txt",
+        "    ?? f6.txt",
+        "    ?? f7.txt",
+        "    ?? f8.txt",
+        "    ?? f9.txt",
+        "    ?? f10.txt",
+        "    ?? f11.txt",
+        "    ?? f12.txt",
+        "    ?? f13.txt",
+        "    ?? f14.txt",
+        "    ?? f15.txt",
+        "    ?? f16.txt",
+        "    ?? f17.txt",
+        "    ?? f18.txt",
+        "    ?? f19.txt",
+        "    ?? f20.txt",
+        "    ?? f21.txt",
+        "    ?? f22.txt",
+        "    ?? f23.txt",
+        "    ?? f24.txt",
+        "    ?? f25.txt",
+        "    ?? f26.txt",
+        "    ?? f27.txt",
+        "    ?? f28.txt",
+        "    ?? f29.txt",
+        "    ?? f30.txt",
+        "    ?? f31.txt",
+        "    ?? f32.txt",
+        "    ?? f33.txt",
+        "    ?? f34.txt",
+        "    ?? f35.txt",
+        "    ?? f36.txt",
+        "    ?? f37.txt",
+        "    ?? f38.txt",
+        "    ?? f39.txt",
+        "    ... 5 more"
+      ]
+    },
+    {
+      "lines": [
+        "?? a.txt",
+        " M b.py",
+        "A  c.rs"
+      ],
+      "prefix": "web/ ",
+      "limit": 0,
+      "facts": [
+        "- web/ git status --short:",
+        "    ... 3 more"
+      ]
+    },
+    {
+      "lines": [
+        "?? a.txt",
+        " M b.py",
+        "A  c.rs"
+      ],
+      "prefix": "web/ ",
+      "limit": 2,
+      "facts": [
+        "- web/ git status --short:",
+        "    ?? a.txt",
+        "     M b.py",
+        "    ... 1 more"
+      ]
+    }
+  ]
+}

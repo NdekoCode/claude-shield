@@ -1,0 +1,354 @@
+{
+  "parse_timestamp": [
+    {
+      "text": "2026-11-26T10:00:00Z",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "2026-11-26T10:00:00.123Z",
+      "timestamp": 1795687200.123
+    },
+    {
+      "text": "2026-11-26T10:00:00.1234567Z",
+      "timestamp": 1795687200.123456
+    },
+    {
+      "text": "2026-11-26T10:00:00+02:00",
+      "timestamp": 1795680000.0
+    },
+    {
+      "text": "2026-11-26 10:00:00Z",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "20261126T100000Z",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "2026-11-26T10:00Z",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "2026-11-26T10Z",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "2026-11-26T10:00:00,5Z",
+      "timestamp": 1795687200.5
+    },
+    {
+      "text": "2026-11-26T1000Z",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "2026-11-26T10:00:00+0530",
+      "timestamp": 1795667400.0
+    },
+    {
+      "text": "2026-11-26T10:00:00-07",
+      "timestamp": 1795712400.0
+    },
+    {
+      "text": "2026-11-26T10:00:00+05:30:15",
+      "timestamp": 1795667385.0
+    },
+    {
+      "text": "2026-11-26T24:00:00Z",
+      "timestamp": 1795737600.0
+    },
+    {
+      "text": "2026-12-31T24:00:00Z",
+      "timestamp": 1798761600.0
+    },
+    {
+      "text": "2026-11-26T10:00:00.000001-00:30",
+      "timestamp": 1795689000.000001
+    },
+    {
+      "text": "2026-11-26T10:00:00x+00:00",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "2026-11-26X10:00:00Z",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "2024-02-29T00:00:00Z",
+      "timestamp": 1709164800.0
+    },
+    {
+      "text": "1970-01-01T00:00:00Z",
+      "timestamp": 0.0
+    },
+    {
+      "text": "",
+      "timestamp": null
+    },
+    {
+      "text": "nope",
+      "timestamp": null
+    },
+    {
+      "text": "2026-13-01T00:00:00Z",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-31T00:00:00Z",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T25:00:00Z",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00ZZ",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:0Z",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00.Z",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00+25:00",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T",
+      "timestamp": null
+    },
+    {
+      "text": "2023-02-29T00:00:00Z",
+      "timestamp": null
+    },
+    {
+      "text": "0000-01-01T00:00:00Z",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T24:00:01Z",
+      "timestamp": null
+    },
+    {
+      "text": "2026-1126T10:00Z",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:60Z",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10::00Z",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00.12345678901Z",
+      "timestamp": 1795687200.123456
+    },
+    {
+      "text": "2026-11-26T10:00:00+05:30.5",
+      "timestamp": null
+    },
+    {
+      "text": 5,
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00+05:75",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00+23:59:59.999999",
+      "timestamp": 1795600800.000001
+    },
+    {
+      "text": "2026-11-26T10:00:00+24:00",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00+05:30:75",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00+0",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00+05:3",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00.",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10.",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00.+00:00",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00,+00:00",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00:+00:00",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "2026-11-26T10:00:+00:00",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "2026-11-26T10:+00:00",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "2026-11-26T10x+00:00",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "2026-11-26T10:00:00xy+00:00",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T1000x+00:00",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "2026-11-26T100000x+00:00",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "2026-11-26T10:00:00.5x+00:00",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00x",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00.1234567+00:00",
+      "timestamp": 1795687200.123456
+    },
+    {
+      "text": "2026-11-26T10:00:00+00:00x",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00+00:00.5",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00+00",
+      "timestamp": 1795687200.0
+    },
+    {
+      "text": "2026-11-26T10:00:00+00:00:00.123456",
+      "timestamp": 1795687199.876544
+    },
+    {
+      "text": "2026-11-26T10:00:00+0000.5",
+      "timestamp": null
+    },
+    {
+      "text": "2026-11-26T10:00:00.5+00:00:00.5x",
+      "timestamp": null
+    }
+  ],
+  "usage_entry": [
+    {
+      "line": "{\"type\": \"assistant\", \"timestamp\": \"2026-11-26T10:00:00Z\", \"message\": {\"model\": \"claude-opus-5-5\", \"usage\": {\"input_tokens\": 100, \"cache_read_input_tokens\": 19850, \"output_tokens\": 50}}}",
+      "usage": {
+        "tokens": 20000,
+        "model": "claude-opus-5-5",
+        "timestamp": 1795687200.0
+      }
+    },
+    {
+      "line": "{\"type\": \"assistant\", \"isSidechain\": true, \"message\": {\"usage\": {\"input_tokens\": 100, \"cache_read_input_tokens\": 19850, \"output_tokens\": 50}}}",
+      "usage": null
+    },
+    {
+      "line": "{\"type\": \"assistant\", \"isSidechain\": 0, \"message\": {\"usage\": {\"input_tokens\": 100, \"cache_read_input_tokens\": 19850, \"output_tokens\": 50}}}",
+      "usage": {
+        "tokens": 20000,
+        "model": null,
+        "timestamp": null
+      }
+    },
+    {
+      "line": "{\"type\": \"user\", \"message\": {\"usage\": {\"input_tokens\": 100, \"cache_read_input_tokens\": 19850, \"output_tokens\": 50}}}",
+      "usage": null
+    },
+    {
+      "line": "{\"type\": \"assistant\", \"message\": {\"usage\": \"x\"}}",
+      "usage": null
+    },
+    {
+      "line": "{\"type\": \"assistant\", \"message\": \"x\"}",
+      "usage": null
+    },
+    {
+      "line": "{\"type\": \"assistant\", \"message\": {\"model\": 5, \"usage\": {\"input_tokens\": true, \"output_tokens\": 2.5, \"cache_creation_input_tokens\": \"9\"}}}",
+      "usage": {
+        "tokens": 1,
+        "model": 5,
+        "timestamp": null
+      }
+    },
+    {
+      "line": "{\"type\": \"assistant\", \"message\": {\"usage\": {\"input_tokens\": 0}}}",
+      "usage": null
+    },
+    {
+      "line": "{\"type\": \"assistant\", \"message\": {\"usage\": {\"input_tokens\": -5, \"output_tokens\": 3}}}",
+      "usage": null
+    },
+    {
+      "line": "{\"type\": \"assistant\", \"message\": {\"usage\": {\"input_tokens\": 4, \"cache_read_input_tokens\": 119000, \"output_tokens\": 600, \"iterations\": [{\"type\": \"message\", \"input_tokens\": 2, \"cache_read_input_tokens\": 59000}, {\"type\": \"advisor_message\", \"input_tokens\": 60000}, {\"type\": \"message\", \"input_tokens\": 2, \"cache_read_input_tokens\": 60000, \"output_tokens\": 500}, \"junk\"]}}}",
+      "usage": {
+        "tokens": 60502,
+        "model": null,
+        "timestamp": null
+      }
+    },
+    {
+      "line": "{\"type\": \"assistant\", \"message\": {\"usage\": {\"input_tokens\": 7, \"iterations\": [{\"type\": \"advisor_message\", \"input_tokens\": 1}]}}}",
+      "usage": {
+        "tokens": 7,
+        "model": null,
+        "timestamp": null
+      }
+    },
+    {
+      "line": "{\"type\": \"assistant\", \"message\": {\"usage\": {\"input_tokens\": 7, \"iterations\": \"x\"}}}",
+      "usage": {
+        "tokens": 7,
+        "model": null,
+        "timestamp": null
+      }
+    },
+    {
+      "line": "not json",
+      "usage": null
+    },
+    {
+      "line": "[1, 2]",
+      "usage": null
+    },
+    {
+      "line": "  {\"type\": \"assistant\", \"message\": {\"usage\": {\"input_tokens\": 3}}}  ",
+      "usage": {
+        "tokens": 3,
+        "model": null,
+        "timestamp": null
+      }
+    }
+  ]
+}

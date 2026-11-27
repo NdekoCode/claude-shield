@@ -1,0 +1,219 @@
+{
+  "unstuck_message": [
+    {
+      "args": [
+        3,
+        "`npm test` failed 3 times with the same error.",
+        false
+      ],
+      "text": "claude-shield: `npm test` failed 3 times with the same error.\nStop. You've tried this three times and it's not working.\nDon't write any more code.\nTell me what you think the problem is, in two lines.\nList what you've tried, and why each one failed.\nGive me three different ideas, not variations of the last one.\nI'll pick one. Then go."
+    },
+    {
+      "args": [
+        5,
+        "5 tool calls failed in a row.",
+        true
+      ],
+      "text": "claude-shield: 5 tool calls failed in a row.\nStop. You've tried this five times and it's not working.\nDon't write any more code.\nTell me what you think the problem is, in two lines.\nList what you've tried, and why each one failed.\nGive me three different ideas, not variations of the last one.\nI'll pick one. Then go.\nHeadless run: write all of this under \"## Blocked\" in .claude-shield/HANDOFF.md, then end your turn. The user picks an idea from there."
+    },
+    {
+      "args": [
+        11,
+        "x",
+        false
+      ],
+      "text": "claude-shield: x\nStop. You've tried this 11 times and it's not working.\nDon't write any more code.\nTell me what you think the problem is, in two lines.\nList what you've tried, and why each one failed.\nGive me three different ideas, not variations of the last one.\nI'll pick one. Then go."
+    },
+    {
+      "args": [
+        3.0,
+        "y",
+        false
+      ],
+      "text": "claude-shield: y\nStop. You've tried this three times and it's not working.\nDon't write any more code.\nTell me what you think the problem is, in two lines.\nList what you've tried, and why each one failed.\nGive me three different ideas, not variations of the last one.\nI'll pick one. Then go."
+    },
+    {
+      "args": [
+        3.5,
+        "z",
+        false
+      ],
+      "text": "claude-shield: z\nStop. You've tried this 3.5 times and it's not working.\nDon't write any more code.\nTell me what you think the problem is, in two lines.\nList what you've tried, and why each one failed.\nGive me three different ideas, not variations of the last one.\nI'll pick one. Then go."
+    },
+    {
+      "args": [
+        2,
+        "two",
+        false
+      ],
+      "text": "claude-shield: two\nStop. You've tried this two times and it's not working.\nDon't write any more code.\nTell me what you think the problem is, in two lines.\nList what you've tried, and why each one failed.\nGive me three different ideas, not variations of the last one.\nI'll pick one. Then go."
+    }
+  ],
+  "context_message": [
+    {
+      "args": [
+        1,
+        115000,
+        200000,
+        95000,
+        false
+      ],
+      "text": "claude-shield: the context holds 115k tokens (58% of the 200k at which Claude Code compacts); 95k were added in this session. Every turn re-reads all of it. At the next clean break (never in the middle of an edit), use the shield-handoff skill, then ask the user to type /clear. The next session picks up the handoff by itself."
+    },
+    {
+      "args": [
+        2,
+        205000,
+        200000,
+        185000,
+        false
+      ],
+      "text": "claude-shield: the context holds 205k tokens (past the 200k at which Claude Code compacts); 185k were added in this session. Every turn re-reads all of it. Do not start a new step. Use the shield-handoff skill now, then ask the user to type /clear."
+    },
+    {
+      "args": [
+        1,
+        250000,
+        400000,
+        230000,
+        false
+      ],
+      "text": "claude-shield: the context holds 250k tokens (62% of the 400k at which Claude Code compacts); 230k were added in this session. Every turn re-reads all of it. At the next clean break (never in the middle of an edit), use the shield-handoff skill, then ask the user to type /clear. The next session picks up the handoff by itself."
+    },
+    {
+      "args": [
+        1,
+        85000,
+        200000,
+        65000,
+        true
+      ],
+      "text": "claude-shield: the context holds 85k tokens (42% of the 200k at which Claude Code compacts); 65k were added in this session. Every turn re-reads all of it. Finish the current step, use the shield-handoff skill, then end your turn."
+    },
+    {
+      "args": [
+        2,
+        1500,
+        200000,
+        2500.0,
+        false
+      ],
+      "text": "claude-shield: the context holds 2k tokens (1% of the 200k at which Claude Code compacts); 2k were added in this session. Every turn re-reads all of it. Do not start a new step. Use the shield-handoff skill now, then ask the user to type /clear."
+    },
+    {
+      "args": [
+        1,
+        500,
+        200000,
+        0,
+        false
+      ],
+      "text": "claude-shield: the context holds 0k tokens (0% of the 200k at which Claude Code compacts). Every turn re-reads all of it. At the next clean break (never in the middle of an edit), use the shield-handoff skill, then ask the user to type /clear. The next session picks up the handoff by itself."
+    },
+    {
+      "args": [
+        1,
+        62500,
+        100000,
+        62500,
+        false
+      ],
+      "text": "claude-shield: the context holds 62k tokens (62% of the 100k at which Claude Code compacts); 62k were added in this session. Every turn re-reads all of it. At the next clean break (never in the middle of an edit), use the shield-handoff skill, then ask the user to type /clear. The next session picks up the handoff by itself."
+    }
+  ],
+  "budget_message": [
+    {
+      "calls": 3,
+      "text": "claude-shield: this session has used its budget of 3 tool calls. Finish the current step, tick it in PLAN.md, use the shield-handoff skill, then end your turn. A fresh session continues from the handoff."
+    },
+    {
+      "calls": 30.0,
+      "text": "claude-shield: this session has used its budget of 30.0 tool calls. Finish the current step, tick it in PLAN.md, use the shield-handoff skill, then end your turn. A fresh session continues from the handoff."
+    },
+    {
+      "calls": 12,
+      "text": "claude-shield: this session has used its budget of 12 tool calls. Finish the current step, tick it in PLAN.md, use the shield-handoff skill, then end your turn. A fresh session continues from the handoff."
+    }
+  ],
+  "budget_exceeded_message": "claude-shield: the session budget is used up. Only reading and writing in .claude-shield/ are allowed now. Write .claude-shield/HANDOFF.md with the shield-handoff skill and end your turn.",
+  "cold_cache_message": [
+    {
+      "args": [
+        80000,
+        120
+      ],
+      "text": "claude-shield: this conversation holds 80k tokens and its prompt cache expired (120 min since the last reply), so this message re-reads all of it at full price. For a new topic, type /clear first. To keep the thread, ask for a handoff before /clear."
+    },
+    {
+      "args": [
+        61500,
+        60
+      ],
+      "text": "claude-shield: this conversation holds 62k tokens and its prompt cache expired (60 min since the last reply), so this message re-reads all of it at full price. For a new topic, type /clear first. To keep the thread, ask for a handoff before /clear."
+    }
+  ],
+  "noise_message": [
+    {
+      "args": [
+        "npm test",
+        "npm test 2>&1 | tail -n 40"
+      ],
+      "text": "claude-shield: `npm test` prints a lot of output into the conversation. Run it again with the output limited, for example: `npm test 2>&1 | tail -n 40`."
+    },
+    {
+      "args": [
+        "  npm test\nsecond line",
+        "x"
+      ],
+      "text": "claude-shield: `npm test` prints a lot of output into the conversation. Run it again with the output limited, for example: `x`."
+    },
+    {
+      "args": [
+        "cargo test aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "y"
+      ],
+      "text": "claude-shield: `cargo test aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa` prints a lot of output into the conversation. Run it again with the output limited, for example: `y`."
+    },
+    {
+      "args": [
+        "pytest \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+        "z"
+      ],
+      "text": "claude-shield: `pytest \u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9` prints a lot of output into the conversation. Run it again with the output limited, for example: `z`."
+    }
+  ],
+  "compact_instructions": [
+    {
+      "focus": null,
+      "text": "Write the summary as a handoff for a new you who remembers nothing: the goal; what is done and how it was checked; what was decided and why; what did not work, so nobody tries it again; the files touched; the exact next step. Mark anything that was believed but not checked."
+    },
+    {
+      "focus": "  keep the API notes ",
+      "text": "Write the summary as a handoff for a new you who remembers nothing: the goal; what is done and how it was checked; what was decided and why; what did not work, so nobody tries it again; the files touched; the exact next step. Mark anything that was believed but not checked.\nUser focus for this summary: keep the API notes"
+    },
+    {
+      "focus": "   ",
+      "text": "Write the summary as a handoff for a new you who remembers nothing: the goal; what is done and how it was checked; what was decided and why; what did not work, so nobody tries it again; the files touched; the exact next step. Mark anything that was believed but not checked."
+    },
+    {
+      "focus": 5,
+      "text": "Write the summary as a handoff for a new you who remembers nothing: the goal; what is done and how it was checked; what was decided and why; what did not work, so nobody tries it again; the files touched; the exact next step. Mark anything that was believed but not checked."
+    }
+  ],
+  "epic_notice": [
+    {
+      "title": "Epic PROJ-1: Checkout",
+      "text": "Epic open: Epic PROJ-1: Checkout. Read .claude-shield/EPIC.md and .claude-shield/DECISIONS.md before planning, so earlier decisions and dead ends carry over."
+    }
+  ],
+  "session_rules": [
+    {
+      "headless": false,
+      "text": "claude-shield rules (the user's own and the project's instructions win when they conflict):\n1. Answers: the result on line 1. No story of how you worked: only the result, the risks and what you need. Warnings go before the step they cover. The decision you need goes on the last line. Active voice, one idea per sentence, exact numbers. Details only when asked. Think as long as the task needs: this rule only limits what you write to the user.\n2. Autonomy: if the answer is in the code, find it there instead of asking. If a choice can be undone, take the simpler option yourself and add one line to .claude-shield/DECISIONS.md: what you picked and why. Ask only about what cannot be undone: deleting data, pushing, paying, writing to anyone. When the task is done, show DECISIONS.md.\n3. Before code on a non-trivial change, use the shield-plan skill and wait for \"go\". If the plan breaks halfway, stop and say what broke.\n4. To explore more than 3 files, use the shield-scout agent (cheap model, returns path:line facts). For mechanical steps of an approved plan, use the shield-builder agent.\n5. Keep tool output small: quiet flags (-q, --silent), `2>&1 | tail -n 40`, `rg -l`, file ranges instead of whole large files. When a check repeats, save it as a script in .claude-shield/scripts/ and reuse it. Throwaway files (debug scripts, logs, dumps) go in .claude-shield/tmp/, never in the repository tree.\n6. Consult the advisor before committing to an approach, when stuck, and before declaring done. Not for routine steps.\n7. Before a commit, suggest /code-review. When the branch is ready for a pull request, tell the user to type /ship; never start /ship or /steward yourself. For a side question, suggest /btw.\n8. When claude-shield reports a large context: at the next clean break, tell the user to type /compact to go on with the same task, or /clear to start another one.\n9. When claude-shield reports a loop: stop and follow the shield-unstuck skill."
+    },
+    {
+      "headless": true,
+      "text": "claude-shield rules (the user's own and the project's instructions win when they conflict):\n1. Answers: the result on line 1. No story of how you worked: only the result, the risks and what you need. Warnings go before the step they cover. The decision you need goes on the last line. Active voice, one idea per sentence, exact numbers. Details only when asked. Think as long as the task needs: this rule only limits what you write to the user.\n2. Autonomy: if the answer is in the code, find it there instead of asking. If a choice can be undone, take the simpler option yourself and add one line to .claude-shield/DECISIONS.md: what you picked and why. Ask only about what cannot be undone: deleting data, pushing, paying, writing to anyone. When the task is done, show DECISIONS.md.\n3. Before code on a non-trivial change, use the shield-plan skill and wait for \"go\". If the plan breaks halfway, stop and say what broke.\n4. To explore more than 3 files, use the shield-scout agent (cheap model, returns path:line facts). For mechanical steps of an approved plan, use the shield-builder agent.\n5. Keep tool output small: quiet flags (-q, --silent), `2>&1 | tail -n 40`, `rg -l`, file ranges instead of whole large files. When a check repeats, save it as a script in .claude-shield/scripts/ and reuse it. Throwaway files (debug scripts, logs, dumps) go in .claude-shield/tmp/, never in the repository tree.\n6. Consult the advisor before committing to an approach, when stuck, and before declaring done. Not for routine steps.\n7. Before a commit, suggest /code-review. When the branch is ready for a pull request, tell the user to type /ship; never start /ship or /steward yourself. For a side question, suggest /btw.\n8. When claude-shield reports a large context: at the next clean break, tell the user to type /compact to go on with the same task, or /clear to start another one.\n9. When claude-shield reports a loop: stop and follow the shield-unstuck skill.\nThis is a headless claude-shield run: nobody reads your questions until the run ends. Decide reversible choices yourself. Never do what cannot be undone (push, delete data, pay, write to anyone): list it under \"## Needs you\" in .claude-shield/HANDOFF.md and end your turn. When claude-shield reports a large context or a used-up budget, finish the current step, use the shield-handoff skill, then end your turn at once: the run restarts you from the handoff."
+    }
+  ]
+}

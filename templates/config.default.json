@@ -1,0 +1,78 @@
+{
+  "profile": "pro20",
+  "profiles": {
+    "pro20": {
+      "description": "made for Claude Pro ($20). Sonnet does the work, Opus advises, Haiku explores.",
+      "settings": {
+        "model": "sonnet",
+        "advisorModel": "opus",
+        "effortLevel": "medium"
+      },
+      "run": {
+        "plan_model": "opus",
+        "plan_effort": "high",
+        "review_model": "opus",
+        "exec_model": "sonnet",
+        "exec_effort": "medium",
+        "quick_model": "haiku",
+        "quick_effort": "low"
+      }
+    },
+    "max100": {
+      "description": "made for Claude Max ($100). Opus plans and reviews, Sonnet builds, Fable advises.",
+      "settings": {
+        "model": "opusplan",
+        "advisorModel": "fable",
+        "effortLevel": "high"
+      },
+      "run": {
+        "plan_model": "opus",
+        "plan_effort": "high",
+        "review_model": "opus",
+        "exec_model": "sonnet",
+        "exec_effort": "medium",
+        "quick_model": "haiku",
+        "quick_effort": "low"
+      }
+    }
+  },
+  "quiet_settings": {
+    "promptSuggestionEnabled": false,
+    "awaySummaryEnabled": false
+  },
+  "guards": {
+    "max_same_failures": 3,
+    "max_failures_in_a_row": 5,
+    "handoff_growth_tokens": 90000,
+    "handoff_window_ratio": 0.8,
+    "context_window_tokens": 0,
+    "cold_cache_minutes": 60,
+    "cold_cache_min_tokens": 60000,
+    "noise_guard": "auto"
+  },
+  "project": {
+    "auto_init": true,
+    "graphify": "auto",
+    "graphify_refresh_hours": 12
+  },
+  "run": {
+    "permission_mode": "auto",
+    "max_rotations": 12,
+    "session_growth_tokens": 60000,
+    "max_tool_calls_per_session": 30,
+    "tool_call_grace": 10,
+    "plan_review": true,
+    "final_review": true,
+    "tests_between_sessions": true,
+    "allowed_checks": false
+  },
+  "cleanup": {
+    "tmp_days": 7,
+    "archive_days": 30
+  },
+  "tools": {
+    "rtk": true,
+    "graphify": true,
+    "caveman": true
+  }
+}

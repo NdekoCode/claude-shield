@@ -1,0 +1,1287 @@
+{
+  "detect_stacks": [
+    {
+      "files": {},
+      "stacks": []
+    },
+    {
+      "files": {
+        "go.mod": "module x\n"
+      },
+      "stacks": [
+        {
+          "name": "Go",
+          "test": "go test ./... 2>&1 | tail -n 40",
+          "build": "go build ./... 2>&1 | tail -n 40",
+          "lint": "go vet ./... 2>&1 | tail -n 40"
+        }
+      ]
+    },
+    {
+      "files": {
+        "package.json": "{\"scripts\": {\"test\": \"jest\", \"build\": \"tsc\", \"typecheck\": \"tsc --noEmit\"}}",
+        "pnpm-lock.yaml": "",
+        "tsconfig.json": "{}",
+        "next.config.mjs": ""
+      },
+      "stacks": [
+        {
+          "name": "TypeScript (pnpm, Next.js)",
+          "test": "pnpm -s test 2>&1 | tail -n 40",
+          "build": "pnpm -s build 2>&1 | tail -n 40",
+          "lint": "pnpm -s typecheck 2>&1 | tail -n 40"
+        }
+      ]
+    },
+    {
+      "files": {
+        "package.json": "{\"scripts\": {\"test\": \"echo \\\"Error: no test specified\\\" && exit 1\", \"lint\": \"eslint\"}}",
+        "yarn.lock": "",
+        "vite.config.ts": ""
+      },
+      "stacks": [
+        {
+          "name": "JavaScript (yarn, Vite)",
+          "test": null,
+          "build": null,
+          "lint": "yarn lint 2>&1 | tail -n 40"
+        }
+      ]
+    },
+    {
+      "files": {
+        "package.json": "{\"scripts\": {\"test\": [\"no test specified\"]}}",
+        "bun.lock": ""
+      },
+      "stacks": [
+        {
+          "name": "JavaScript (bun)",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "package.json": "{\"scripts\": {\"test\": {\"no test specified\": 1}}}",
+        "bun.lockb": ""
+      },
+      "stacks": [
+        {
+          "name": "JavaScript (bun)",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "package.json": "{\"scripts\": \"x\"}"
+      },
+      "stacks": [
+        {
+          "name": "JavaScript (npm)",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "package.json": "{broken"
+      },
+      "stacks": [
+        {
+          "name": "JavaScript (npm)",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "package.json": "{\"scripts\": {\"test\": 0}}"
+      },
+      "stacks": [
+        {
+          "name": "JavaScript (npm)",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "pyproject.toml": "[tool.ruff]\n",
+        "uv.lock": ""
+      },
+      "stacks": [
+        {
+          "name": "Python",
+          "test": "uv run pytest -q --tb=short 2>&1 | tail -n 40",
+          "build": null,
+          "lint": "uv run ruff check -q ."
+        }
+      ]
+    },
+    {
+      "files": {
+        "requirements.txt": "",
+        "poetry.lock": "",
+        "ruff.toml": ""
+      },
+      "stacks": [
+        {
+          "name": "Python",
+          "test": "poetry run pytest -q --tb=short 2>&1 | tail -n 40",
+          "build": null,
+          "lint": "poetry run ruff check -q ."
+        }
+      ]
+    },
+    {
+      "files": {
+        "setup.py": ""
+      },
+      "stacks": [
+        {
+          "name": "Python",
+          "test": "python3 -m pytest -q --tb=short 2>&1 | tail -n 40",
+          "build": null,
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "Cargo.toml": "",
+        "Makefile": "build:\n\ttrue\ntest:\n\ttrue\n"
+      },
+      "stacks": [
+        {
+          "name": "Rust",
+          "test": "cargo test -q 2>&1 | tail -n 40",
+          "build": "cargo check -q --message-format=short 2>&1 | tail -n 40",
+          "lint": "cargo clippy -q --message-format=short 2>&1 | tail -n 40"
+        },
+        {
+          "name": "Make",
+          "test": "make -s test 2>&1 | tail -n 40",
+          "build": null,
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "Makefile": "test :\n x\n"
+      },
+      "stacks": []
+    },
+    {
+      "files": {
+        "app.sln": ""
+      },
+      "stacks": [
+        {
+          "name": ".NET",
+          "test": "dotnet test --nologo -v q 2>&1 | tail -n 40",
+          "build": "dotnet build --nologo -v q 2>&1 | tail -n 40",
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "src/app.csproj": ""
+      },
+      "stacks": [
+        {
+          "name": ".NET",
+          "test": "dotnet test --nologo -v q 2>&1 | tail -n 40",
+          "build": "dotnet build --nologo -v q 2>&1 | tail -n 40",
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        ".hidden/x.csproj": ""
+      },
+      "stacks": [
+        {
+          "name": ".NET",
+          "test": "dotnet test --nologo -v q 2>&1 | tail -n 40",
+          "build": "dotnet build --nologo -v q 2>&1 | tail -n 40",
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "x.slnx": ""
+      },
+      "stacks": [
+        {
+          "name": ".NET",
+          "test": "dotnet test --nologo -v q 2>&1 | tail -n 40",
+          "build": "dotnet build --nologo -v q 2>&1 | tail -n 40",
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "pom.xml": ""
+      },
+      "stacks": [
+        {
+          "name": "Java (Maven)",
+          "test": "mvn -q test 2>&1 | tail -n 40",
+          "build": "mvn -q -DskipTests package 2>&1 | tail -n 40",
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "build.gradle.kts": "",
+        "gradlew": ""
+      },
+      "stacks": [
+        {
+          "name": "JVM (Gradle)",
+          "test": "./gradlew test -q 2>&1 | tail -n 40",
+          "build": "./gradlew assemble -q 2>&1 | tail -n 40",
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "build.gradle": ""
+      },
+      "stacks": [
+        {
+          "name": "JVM (Gradle)",
+          "test": "gradle test -q 2>&1 | tail -n 40",
+          "build": "gradle assemble -q 2>&1 | tail -n 40",
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "Gemfile": "",
+        "spec/": null
+      },
+      "stacks": [
+        {
+          "name": "Ruby",
+          "test": "bundle exec rspec --format progress 2>&1 | tail -n 40",
+          "build": null,
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "Gemfile": ""
+      },
+      "stacks": [
+        {
+          "name": "Ruby",
+          "test": "bundle exec rake test 2>&1 | tail -n 40",
+          "build": null,
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "composer.json": "",
+        "phpunit.xml.dist": ""
+      },
+      "stacks": [
+        {
+          "name": "PHP",
+          "test": "vendor/bin/phpunit 2>&1 | tail -n 40",
+          "build": null,
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "composer.json": ""
+      },
+      "stacks": [
+        {
+          "name": "PHP",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "pubspec.yaml": "flutter:\n"
+      },
+      "stacks": [
+        {
+          "name": "Flutter",
+          "test": "flutter test 2>&1 | tail -n 40",
+          "build": null,
+          "lint": "flutter analyze 2>&1 | tail -n 40"
+        }
+      ]
+    },
+    {
+      "files": {
+        "pubspec.yaml": "name: x\n"
+      },
+      "stacks": [
+        {
+          "name": "Dart",
+          "test": "dart test 2>&1 | tail -n 40",
+          "build": null,
+          "lint": "dart analyze 2>&1 | tail -n 40"
+        }
+      ]
+    },
+    {
+      "files": {
+        "Package.swift": ""
+      },
+      "stacks": [
+        {
+          "name": "Swift",
+          "test": "swift test 2>&1 | tail -n 40",
+          "build": "swift build 2>&1 | tail -n 40",
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "api/go.mod": "",
+        "web/package.json": "{\"scripts\": {\"test\": \"vitest\"}}",
+        "node_modules/x/go.mod": "",
+        ".git-ish/go.mod": "",
+        "docs/README.md": "",
+        "Makefile": "test:\n"
+      },
+      "stacks": [
+        {
+          "name": "api/: Go",
+          "test": "go test ./... 2>&1 | tail -n 40",
+          "build": "go build ./... 2>&1 | tail -n 40",
+          "lint": "go vet ./... 2>&1 | tail -n 40",
+          "cwd": "api"
+        },
+        {
+          "name": "web/: JavaScript (npm)",
+          "test": "npm run test --silent 2>&1 | tail -n 40",
+          "build": null,
+          "lint": null,
+          "cwd": "web"
+        },
+        {
+          "name": "Make",
+          "test": "make -s test 2>&1 | tail -n 40",
+          "build": null,
+          "lint": null
+        }
+      ]
+    },
+    {
+      "files": {
+        "NEXT.CONFIG.js": "",
+        "package.json": "{}"
+      },
+      "stacks": [
+        {
+          "name": "JavaScript (npm)",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ]
+    }
+  ],
+  "context_lines": [
+    {
+      "stacks": [],
+      "graph": "ready",
+      "text": "Project (detected by claude-shield):\n- No known build manifest at the root.\n- Code map: graphify-out/graph.json. Run `graphify query \"<question>\" --budget 1500` before reading many files."
+    },
+    {
+      "stacks": [],
+      "graph": "building",
+      "text": "Project (detected by claude-shield):\n- No known build manifest at the root.\n- Code map: graphify-out/ is being built in the background."
+    },
+    {
+      "stacks": [],
+      "graph": "missing-tool",
+      "text": "Project (detected by claude-shield):\n- No known build manifest at the root."
+    },
+    {
+      "stacks": [],
+      "graph": "off",
+      "text": "Project (detected by claude-shield):\n- No known build manifest at the root."
+    },
+    {
+      "stacks": [
+        {
+          "name": "Go",
+          "test": "go test ./... 2>&1 | tail -n 40",
+          "build": "go build ./... 2>&1 | tail -n 40",
+          "lint": "go vet ./... 2>&1 | tail -n 40"
+        }
+      ],
+      "graph": "ready",
+      "text": "Project (detected by claude-shield):\n- Go: test `go test ./... 2>&1 | tail -n 40`; build `go build ./... 2>&1 | tail -n 40`; lint `go vet ./... 2>&1 | tail -n 40`\n- Code map: graphify-out/graph.json. Run `graphify query \"<question>\" --budget 1500` before reading many files."
+    },
+    {
+      "stacks": [
+        {
+          "name": "Go",
+          "test": "go test ./... 2>&1 | tail -n 40",
+          "build": "go build ./... 2>&1 | tail -n 40",
+          "lint": "go vet ./... 2>&1 | tail -n 40"
+        }
+      ],
+      "graph": "building",
+      "text": "Project (detected by claude-shield):\n- Go: test `go test ./... 2>&1 | tail -n 40`; build `go build ./... 2>&1 | tail -n 40`; lint `go vet ./... 2>&1 | tail -n 40`\n- Code map: graphify-out/ is being built in the background."
+    },
+    {
+      "stacks": [
+        {
+          "name": "Go",
+          "test": "go test ./... 2>&1 | tail -n 40",
+          "build": "go build ./... 2>&1 | tail -n 40",
+          "lint": "go vet ./... 2>&1 | tail -n 40"
+        }
+      ],
+      "graph": "missing-tool",
+      "text": "Project (detected by claude-shield):\n- Go: test `go test ./... 2>&1 | tail -n 40`; build `go build ./... 2>&1 | tail -n 40`; lint `go vet ./... 2>&1 | tail -n 40`"
+    },
+    {
+      "stacks": [
+        {
+          "name": "Go",
+          "test": "go test ./... 2>&1 | tail -n 40",
+          "build": "go build ./... 2>&1 | tail -n 40",
+          "lint": "go vet ./... 2>&1 | tail -n 40"
+        }
+      ],
+      "graph": "off",
+      "text": "Project (detected by claude-shield):\n- Go: test `go test ./... 2>&1 | tail -n 40`; build `go build ./... 2>&1 | tail -n 40`; lint `go vet ./... 2>&1 | tail -n 40`"
+    },
+    {
+      "stacks": [
+        {
+          "name": "Make",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ],
+      "graph": "ready",
+      "text": "Project (detected by claude-shield):\n- Make\n- Code map: graphify-out/graph.json. Run `graphify query \"<question>\" --budget 1500` before reading many files."
+    },
+    {
+      "stacks": [
+        {
+          "name": "Make",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ],
+      "graph": "building",
+      "text": "Project (detected by claude-shield):\n- Make\n- Code map: graphify-out/ is being built in the background."
+    },
+    {
+      "stacks": [
+        {
+          "name": "Make",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ],
+      "graph": "missing-tool",
+      "text": "Project (detected by claude-shield):\n- Make"
+    },
+    {
+      "stacks": [
+        {
+          "name": "Make",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ],
+      "graph": "off",
+      "text": "Project (detected by claude-shield):\n- Make"
+    },
+    {
+      "stacks": [
+        {
+          "name": "PHP",
+          "test": "",
+          "build": null,
+          "lint": ""
+        }
+      ],
+      "graph": "ready",
+      "text": "Project (detected by claude-shield):\n- PHP\n- Code map: graphify-out/graph.json. Run `graphify query \"<question>\" --budget 1500` before reading many files."
+    },
+    {
+      "stacks": [
+        {
+          "name": "PHP",
+          "test": "",
+          "build": null,
+          "lint": ""
+        }
+      ],
+      "graph": "building",
+      "text": "Project (detected by claude-shield):\n- PHP\n- Code map: graphify-out/ is being built in the background."
+    },
+    {
+      "stacks": [
+        {
+          "name": "PHP",
+          "test": "",
+          "build": null,
+          "lint": ""
+        }
+      ],
+      "graph": "missing-tool",
+      "text": "Project (detected by claude-shield):\n- PHP"
+    },
+    {
+      "stacks": [
+        {
+          "name": "PHP",
+          "test": "",
+          "build": null,
+          "lint": ""
+        }
+      ],
+      "graph": "off",
+      "text": "Project (detected by claude-shield):\n- PHP"
+    },
+    {
+      "stacks": [
+        {
+          "name": "Go",
+          "test": "go test ./... 2>&1 | tail -n 40",
+          "build": "go build ./... 2>&1 | tail -n 40",
+          "lint": "go vet ./... 2>&1 | tail -n 40"
+        },
+        {
+          "name": "web/: JavaScript (npm)",
+          "test": null,
+          "build": "npm run build --silent 2>&1 | tail -n 40",
+          "lint": null,
+          "cwd": "web"
+        },
+        {
+          "name": "Make",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ],
+      "graph": "ready",
+      "text": "Project (detected by claude-shield):\n- Go: test `go test ./... 2>&1 | tail -n 40`; build `go build ./... 2>&1 | tail -n 40`; lint `go vet ./... 2>&1 | tail -n 40`\n- web/: JavaScript (npm): build `npm run build --silent 2>&1 | tail -n 40`\n- Make\n- Code map: graphify-out/graph.json. Run `graphify query \"<question>\" --budget 1500` before reading many files."
+    },
+    {
+      "stacks": [
+        {
+          "name": "Go",
+          "test": "go test ./... 2>&1 | tail -n 40",
+          "build": "go build ./... 2>&1 | tail -n 40",
+          "lint": "go vet ./... 2>&1 | tail -n 40"
+        },
+        {
+          "name": "web/: JavaScript (npm)",
+          "test": null,
+          "build": "npm run build --silent 2>&1 | tail -n 40",
+          "lint": null,
+          "cwd": "web"
+        },
+        {
+          "name": "Make",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ],
+      "graph": "building",
+      "text": "Project (detected by claude-shield):\n- Go: test `go test ./... 2>&1 | tail -n 40`; build `go build ./... 2>&1 | tail -n 40`; lint `go vet ./... 2>&1 | tail -n 40`\n- web/: JavaScript (npm): build `npm run build --silent 2>&1 | tail -n 40`\n- Make\n- Code map: graphify-out/ is being built in the background."
+    },
+    {
+      "stacks": [
+        {
+          "name": "Go",
+          "test": "go test ./... 2>&1 | tail -n 40",
+          "build": "go build ./... 2>&1 | tail -n 40",
+          "lint": "go vet ./... 2>&1 | tail -n 40"
+        },
+        {
+          "name": "web/: JavaScript (npm)",
+          "test": null,
+          "build": "npm run build --silent 2>&1 | tail -n 40",
+          "lint": null,
+          "cwd": "web"
+        },
+        {
+          "name": "Make",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ],
+      "graph": "missing-tool",
+      "text": "Project (detected by claude-shield):\n- Go: test `go test ./... 2>&1 | tail -n 40`; build `go build ./... 2>&1 | tail -n 40`; lint `go vet ./... 2>&1 | tail -n 40`\n- web/: JavaScript (npm): build `npm run build --silent 2>&1 | tail -n 40`\n- Make"
+    },
+    {
+      "stacks": [
+        {
+          "name": "Go",
+          "test": "go test ./... 2>&1 | tail -n 40",
+          "build": "go build ./... 2>&1 | tail -n 40",
+          "lint": "go vet ./... 2>&1 | tail -n 40"
+        },
+        {
+          "name": "web/: JavaScript (npm)",
+          "test": null,
+          "build": "npm run build --silent 2>&1 | tail -n 40",
+          "lint": null,
+          "cwd": "web"
+        },
+        {
+          "name": "Make",
+          "test": null,
+          "build": null,
+          "lint": null
+        }
+      ],
+      "graph": "off",
+      "text": "Project (detected by claude-shield):\n- Go: test `go test ./... 2>&1 | tail -n 40`; build `go build ./... 2>&1 | tail -n 40`; lint `go vet ./... 2>&1 | tail -n 40`\n- web/: JavaScript (npm): build `npm run build --silent 2>&1 | tail -n 40`\n- Make"
+    }
+  ],
+  "workspace_context_lines": [
+    {
+      "repos": [],
+      "text": "Workspace (detected by claude-shield): 0 git repos below this folder. Run each command inside its repo's folder."
+    },
+    {
+      "repos": [
+        {
+          "path": "api",
+          "stacks": [
+            {
+              "name": "Go",
+              "test": "go test ./... 2>&1 | tail -n 40",
+              "build": "go build ./... 2>&1 | tail -n 40",
+              "lint": "go vet ./... 2>&1 | tail -n 40"
+            }
+          ]
+        }
+      ],
+      "text": "Workspace (detected by claude-shield): 1 git repo below this folder. Run each command inside its repo's folder.\n- api/: Go: test `go test ./... 2>&1 | tail -n 40`"
+    },
+    {
+      "repos": [
+        {
+          "path": "api",
+          "stacks": [
+            {
+              "name": "Go",
+              "test": "go test ./... 2>&1 | tail -n 40",
+              "build": "go build ./... 2>&1 | tail -n 40",
+              "lint": "go vet ./... 2>&1 | tail -n 40"
+            },
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "tools/web",
+          "stacks": []
+        },
+        {
+          "path": "php",
+          "stacks": [
+            {
+              "name": "PHP",
+              "test": "",
+              "build": null,
+              "lint": ""
+            }
+          ]
+        }
+      ],
+      "text": "Workspace (detected by claude-shield): 3 git repos below this folder. Run each command inside its repo's folder.\n- api/: Go: test `go test ./... 2>&1 | tail -n 40`; Make\n- tools/web/: no known build manifest\n- php/: PHP"
+    },
+    {
+      "repos": [
+        {
+          "path": "repo00",
+          "stacks": [
+            {
+              "name": "Go",
+              "test": "go test ./... 2>&1 | tail -n 40",
+              "build": "go build ./... 2>&1 | tail -n 40",
+              "lint": "go vet ./... 2>&1 | tail -n 40"
+            }
+          ]
+        },
+        {
+          "path": "repo01",
+          "stacks": [
+            {
+              "name": "Go",
+              "test": "go test ./... 2>&1 | tail -n 40",
+              "build": "go build ./... 2>&1 | tail -n 40",
+              "lint": "go vet ./... 2>&1 | tail -n 40"
+            }
+          ]
+        },
+        {
+          "path": "repo02",
+          "stacks": [
+            {
+              "name": "Go",
+              "test": "go test ./... 2>&1 | tail -n 40",
+              "build": "go build ./... 2>&1 | tail -n 40",
+              "lint": "go vet ./... 2>&1 | tail -n 40"
+            }
+          ]
+        },
+        {
+          "path": "repo03",
+          "stacks": [
+            {
+              "name": "Go",
+              "test": "go test ./... 2>&1 | tail -n 40",
+              "build": "go build ./... 2>&1 | tail -n 40",
+              "lint": "go vet ./... 2>&1 | tail -n 40"
+            }
+          ]
+        },
+        {
+          "path": "repo04",
+          "stacks": [
+            {
+              "name": "Go",
+              "test": "go test ./... 2>&1 | tail -n 40",
+              "build": "go build ./... 2>&1 | tail -n 40",
+              "lint": "go vet ./... 2>&1 | tail -n 40"
+            }
+          ]
+        },
+        {
+          "path": "repo05",
+          "stacks": [
+            {
+              "name": "Go",
+              "test": "go test ./... 2>&1 | tail -n 40",
+              "build": "go build ./... 2>&1 | tail -n 40",
+              "lint": "go vet ./... 2>&1 | tail -n 40"
+            }
+          ]
+        },
+        {
+          "path": "repo06",
+          "stacks": [
+            {
+              "name": "Go",
+              "test": "go test ./... 2>&1 | tail -n 40",
+              "build": "go build ./... 2>&1 | tail -n 40",
+              "lint": "go vet ./... 2>&1 | tail -n 40"
+            }
+          ]
+        },
+        {
+          "path": "repo07",
+          "stacks": [
+            {
+              "name": "Go",
+              "test": "go test ./... 2>&1 | tail -n 40",
+              "build": "go build ./... 2>&1 | tail -n 40",
+              "lint": "go vet ./... 2>&1 | tail -n 40"
+            }
+          ]
+        },
+        {
+          "path": "repo08",
+          "stacks": [
+            {
+              "name": "Go",
+              "test": "go test ./... 2>&1 | tail -n 40",
+              "build": "go build ./... 2>&1 | tail -n 40",
+              "lint": "go vet ./... 2>&1 | tail -n 40"
+            }
+          ]
+        },
+        {
+          "path": "repo09",
+          "stacks": [
+            {
+              "name": "Go",
+              "test": "go test ./... 2>&1 | tail -n 40",
+              "build": "go build ./... 2>&1 | tail -n 40",
+              "lint": "go vet ./... 2>&1 | tail -n 40"
+            }
+          ]
+        },
+        {
+          "path": "repo10",
+          "stacks": [
+            {
+              "name": "Go",
+              "test": "go test ./... 2>&1 | tail -n 40",
+              "build": "go build ./... 2>&1 | tail -n 40",
+              "lint": "go vet ./... 2>&1 | tail -n 40"
+            }
+          ]
+        },
+        {
+          "path": "repo11",
+          "stacks": [
+            {
+              "name": "Go",
+              "test": "go test ./... 2>&1 | tail -n 40",
+              "build": "go build ./... 2>&1 | tail -n 40",
+              "lint": "go vet ./... 2>&1 | tail -n 40"
+            }
+          ]
+        }
+      ],
+      "text": "Workspace (detected by claude-shield): 12 git repos below this folder. Run each command inside its repo's folder.\n- repo00/: Go: test `go test ./... 2>&1 | tail -n 40`\n- repo01/: Go: test `go test ./... 2>&1 | tail -n 40`\n- repo02/: Go: test `go test ./... 2>&1 | tail -n 40`\n- repo03/: Go: test `go test ./... 2>&1 | tail -n 40`\n- repo04/: Go: test `go test ./... 2>&1 | tail -n 40`\n- repo05/: Go: test `go test ./... 2>&1 | tail -n 40`\n- repo06/: Go: test `go test ./... 2>&1 | tail -n 40`\n- repo07/: Go: test `go test ./... 2>&1 | tail -n 40`\n- repo08/: Go: test `go test ./... 2>&1 | tail -n 40`\n- repo09/: Go: test `go test ./... 2>&1 | tail -n 40`\n- repo10/: Go: test `go test ./... 2>&1 | tail -n 40`\n- repo11/: Go: test `go test ./... 2>&1 | tail -n 40`"
+    },
+    {
+      "repos": [
+        {
+          "path": "repo00",
+          "stacks": []
+        },
+        {
+          "path": "repo01",
+          "stacks": []
+        },
+        {
+          "path": "repo02",
+          "stacks": []
+        },
+        {
+          "path": "repo03",
+          "stacks": []
+        },
+        {
+          "path": "repo04",
+          "stacks": []
+        },
+        {
+          "path": "repo05",
+          "stacks": []
+        },
+        {
+          "path": "repo06",
+          "stacks": []
+        },
+        {
+          "path": "repo07",
+          "stacks": []
+        },
+        {
+          "path": "repo08",
+          "stacks": []
+        },
+        {
+          "path": "repo09",
+          "stacks": []
+        },
+        {
+          "path": "repo10",
+          "stacks": []
+        },
+        {
+          "path": "repo11",
+          "stacks": []
+        },
+        {
+          "path": "repo12",
+          "stacks": []
+        }
+      ],
+      "text": "Workspace (detected by claude-shield): 13 git repos below this folder. Run each command inside its repo's folder.\n- repo00/: no known build manifest\n- repo01/: no known build manifest\n- repo02/: no known build manifest\n- repo03/: no known build manifest\n- repo04/: no known build manifest\n- repo05/: no known build manifest\n- repo06/: no known build manifest\n- repo07/: no known build manifest\n- repo08/: no known build manifest\n- repo09/: no known build manifest\n- repo10/: no known build manifest\n- repo11/: no known build manifest\n- 1 more in .claude-shield/project.json"
+    },
+    {
+      "repos": [
+        {
+          "path": "repo00",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo01",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo02",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo03",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo04",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo05",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo06",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo07",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo08",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo09",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo10",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo11",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo12",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo13",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo14",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo15",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo16",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo17",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo18",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        },
+        {
+          "path": "repo19",
+          "stacks": [
+            {
+              "name": "Make",
+              "test": null,
+              "build": null,
+              "lint": null
+            }
+          ]
+        }
+      ],
+      "text": "Workspace (detected by claude-shield): 20 or more git repos below this folder. Run each command inside its repo's folder.\n- repo00/: Make\n- repo01/: Make\n- repo02/: Make\n- repo03/: Make\n- repo04/: Make\n- repo05/: Make\n- repo06/: Make\n- repo07/: Make\n- repo08/: Make\n- repo09/: Make\n- repo10/: Make\n- repo11/: Make\n- 8 more in .claude-shield/project.json"
+    }
+  ],
+  "graph_notice": [
+    {
+      "repo_path": "api",
+      "status": "ready",
+      "text": "claude-shield: api/ has a code map. Run `graphify query \"<question>\" --graph api/graphify-out/graph.json --budget 1500` before reading many files there."
+    },
+    {
+      "repo_path": "api",
+      "status": "building",
+      "text": "claude-shield: the code map of api/ is being built in the background. Once api/graphify-out/graph.json exists, run `graphify query \"<question>\" --graph api/graphify-out/graph.json --budget 1500` before reading many files there."
+    },
+    {
+      "repo_path": "api",
+      "status": "refreshing",
+      "text": "claude-shield: api/ has a code map, being updated in the background. Run `graphify query \"<question>\" --graph api/graphify-out/graph.json --budget 1500` before reading many files there."
+    },
+    {
+      "repo_path": "api",
+      "status": "missing-tool",
+      "text": null
+    },
+    {
+      "repo_path": "api",
+      "status": "off",
+      "text": null
+    },
+    {
+      "repo_path": "tools/web",
+      "status": "ready",
+      "text": "claude-shield: tools/web/ has a code map. Run `graphify query \"<question>\" --graph tools/web/graphify-out/graph.json --budget 1500` before reading many files there."
+    },
+    {
+      "repo_path": "tools/web",
+      "status": "building",
+      "text": "claude-shield: the code map of tools/web/ is being built in the background. Once tools/web/graphify-out/graph.json exists, run `graphify query \"<question>\" --graph tools/web/graphify-out/graph.json --budget 1500` before reading many files there."
+    },
+    {
+      "repo_path": "tools/web",
+      "status": "missing-tool",
+      "text": null
+    },
+    {
+      "repo_path": "tools/web",
+      "status": "off",
+      "text": null
+    }
+  ],
+  "human_age": [
+    {
+      "seconds": -61.0,
+      "text": "-2 min"
+    },
+    {
+      "seconds": -0.5,
+      "text": "-1 min"
+    },
+    {
+      "seconds": 0.0,
+      "text": "0 min"
+    },
+    {
+      "seconds": 59.9,
+      "text": "0 min"
+    },
+    {
+      "seconds": 60.0,
+      "text": "1 min"
+    },
+    {
+      "seconds": 3599.9,
+      "text": "59 min"
+    },
+    {
+      "seconds": 3600.0,
+      "text": "1 h"
+    },
+    {
+      "seconds": 7199.0,
+      "text": "1 h"
+    },
+    {
+      "seconds": 172799.0,
+      "text": "47 h"
+    },
+    {
+      "seconds": 172800.0,
+      "text": "2 days"
+    },
+    {
+      "seconds": 10000000.0,
+      "text": "115 days"
+    }
+  ],
+  "repo_counts": [
+    {
+      "count": 0,
+      "text": "0 git repos",
+      "cap_note": null
+    },
+    {
+      "count": 1,
+      "text": "1 git repo",
+      "cap_note": null
+    },
+    {
+      "count": 2,
+      "text": "2 git repos",
+      "cap_note": null
+    },
+    {
+      "count": 19,
+      "text": "19 git repos",
+      "cap_note": null
+    },
+    {
+      "count": 20,
+      "text": "20 or more git repos",
+      "cap_note": "Only the first 20 git repos below this folder were checked."
+    },
+    {
+      "count": 25,
+      "text": "25 or more git repos",
+      "cap_note": "Only the first 20 git repos below this folder were checked."
+    }
+  ]
+}

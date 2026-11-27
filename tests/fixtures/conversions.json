@@ -1,0 +1,315 @@
+{
+  "strip": [
+    {
+      "text": "  a b  ",
+      "stripped": "a b"
+    },
+    {
+      "text": "\u001c\u001dx\u001f",
+      "stripped": "x"
+    },
+    {
+      "text": "\u00a0x\u3000",
+      "stripped": "x"
+    },
+    {
+      "text": "\u0085y\u0085",
+      "stripped": "y"
+    },
+    {
+      "text": "",
+      "stripped": ""
+    },
+    {
+      "text": "\t\n",
+      "stripped": ""
+    },
+    {
+      "text": "a\u200bb",
+      "stripped": "a\u200bb"
+    },
+    {
+      "text": "\u2028z\u2029",
+      "stripped": "z"
+    },
+    {
+      "text": "\u000b\fq\r",
+      "stripped": "q"
+    }
+  ],
+  "splitlines": [
+    {
+      "text": "a\nb",
+      "lines": [
+        "a",
+        "b"
+      ]
+    },
+    {
+      "text": "a\r\nb\rc",
+      "lines": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "text": "a\u000bb\fc",
+      "lines": [
+        "a",
+        "b",
+        "c"
+      ]
+    },
+    {
+      "text": "x\u001cy\u001dz\u001ew\u001fv",
+      "lines": [
+        "x",
+        "y",
+        "z",
+        "w\u001fv"
+      ]
+    },
+    {
+      "text": "p\u0085q\u2028r\u2029s",
+      "lines": [
+        "p",
+        "q",
+        "r",
+        "s"
+      ]
+    },
+    {
+      "text": "end\n",
+      "lines": [
+        "end"
+      ]
+    },
+    {
+      "text": "",
+      "lines": []
+    },
+    {
+      "text": "\n\n",
+      "lines": [
+        "",
+        ""
+      ]
+    },
+    {
+      "text": "a\n\nb",
+      "lines": [
+        "a",
+        "",
+        "b"
+      ]
+    },
+    {
+      "text": "\r\n\r",
+      "lines": [
+        "",
+        ""
+      ]
+    },
+    {
+      "text": "no break",
+      "lines": [
+        "no break"
+      ]
+    }
+  ],
+  "float_repr": [
+    {
+      "value": 0.0,
+      "repr": "0.0"
+    },
+    {
+      "value": -0.0,
+      "repr": "-0.0"
+    },
+    {
+      "value": 1.0,
+      "repr": "1.0"
+    },
+    {
+      "value": 30.0,
+      "repr": "30.0"
+    },
+    {
+      "value": 0.1,
+      "repr": "0.1"
+    },
+    {
+      "value": 0.0001,
+      "repr": "0.0001"
+    },
+    {
+      "value": 1e-05,
+      "repr": "1e-05"
+    },
+    {
+      "value": 1.5e-07,
+      "repr": "1.5e-07"
+    },
+    {
+      "value": 123456789012345.6,
+      "repr": "123456789012345.6"
+    },
+    {
+      "value": 1000000000000000.0,
+      "repr": "1000000000000000.0"
+    },
+    {
+      "value": 1e+16,
+      "repr": "1e+16"
+    },
+    {
+      "value": 1.2345e+16,
+      "repr": "1.2345e+16"
+    },
+    {
+      "value": 2.5,
+      "repr": "2.5"
+    },
+    {
+      "value": 1e+22,
+      "repr": "1e+22"
+    },
+    {
+      "value": 0.6,
+      "repr": "0.6"
+    },
+    {
+      "value": 3.14159,
+      "repr": "3.14159"
+    },
+    {
+      "value": -42.125,
+      "repr": "-42.125"
+    },
+    {
+      "value": 5e-324,
+      "repr": "5e-324"
+    },
+    {
+      "value": 1.7976931348623157e+308,
+      "repr": "1.7976931348623157e+308"
+    }
+  ],
+  "str_of_json": [
+    {
+      "json": "null",
+      "str": "None"
+    },
+    {
+      "json": "true",
+      "str": "True"
+    },
+    {
+      "json": "false",
+      "str": "False"
+    },
+    {
+      "json": "3",
+      "str": "3"
+    },
+    {
+      "json": "-7",
+      "str": "-7"
+    },
+    {
+      "json": "3.0",
+      "str": "3.0"
+    },
+    {
+      "json": "2.5",
+      "str": "2.5"
+    },
+    {
+      "json": "\"text\"",
+      "str": "text"
+    },
+    {
+      "json": "[1, \"a\", null, true, 2.0]",
+      "str": "[1, 'a', None, True, 2.0]"
+    },
+    {
+      "json": "{\"k\": \"v\", \"n\": [1]}",
+      "str": "{'k': 'v', 'n': [1]}"
+    },
+    {
+      "json": "[\"it's\", \"say \\\"hi\\\"\", \"both ' \\\"\"]",
+      "str": "[\"it's\", 'say \"hi\"', 'both \\' \"']"
+    },
+    {
+      "json": "[\"tab\\there\", \"nl\\nx\", \"back\\\\slash\", \"bell\\u0007\", \"del\\u007f\"]",
+      "str": "['tab\\there', 'nl\\nx', 'back\\\\slash', 'bell\\x07', 'del\\x7f']"
+    },
+    {
+      "json": "[\"\u00e9\", \"\\u00a0\", \"\\u2028\", \"\\u0085\", \"\\u200b\", \"\\ue000\", \"\\ud83d\\ude00\"]",
+      "str": "['\u00e9', '\\xa0', '\\u2028', '\\x85', '\\u200b', '\\ue000', '\ud83d\ude00']"
+    },
+    {
+      "json": "{}",
+      "str": "{}"
+    },
+    {
+      "json": "[]",
+      "str": "[]"
+    },
+    {
+      "json": "1e16",
+      "str": "1e+16"
+    },
+    {
+      "json": "{\"a\": {\"b\": false}}",
+      "str": "{'a': {'b': False}}"
+    }
+  ],
+  "round": [
+    {
+      "value": 0.5,
+      "rounded": 0
+    },
+    {
+      "value": 1.5,
+      "rounded": 2
+    },
+    {
+      "value": 2.5,
+      "rounded": 2
+    },
+    {
+      "value": -0.5,
+      "rounded": 0
+    },
+    {
+      "value": -1.5,
+      "rounded": -2
+    },
+    {
+      "value": 62.5,
+      "rounded": 62
+    },
+    {
+      "value": 95.0,
+      "rounded": 95
+    },
+    {
+      "value": 94.5,
+      "rounded": 94
+    },
+    {
+      "value": 2.675,
+      "rounded": 3
+    },
+    {
+      "value": 0.49999999999999994,
+      "rounded": 0
+    },
+    {
+      "value": 1234.5,
+      "rounded": 1234
+    }
+  ]
+}

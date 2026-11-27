@@ -1,0 +1,8145 @@
+{
+  "remove": [
+    {
+      "name": "no hooks",
+      "settings": {
+        "model": "opus",
+        "env": {
+          "A": "1"
+        }
+      },
+      "result": {
+        "model": "opus",
+        "env": {
+          "A": "1"
+        }
+      }
+    },
+    {
+      "name": "empty hooks",
+      "settings": {
+        "hooks": {}
+      },
+      "result": {
+        "hooks": {}
+      }
+    },
+    {
+      "name": "user and shield hooks",
+      "settings": {
+        "permissions": {
+          "allow": [
+            "Bash(ls:*)"
+          ]
+        },
+        "hooks": {
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                },
+                {
+                  "type": "command",
+                  "command": "test -f \"/h/.claude-shield/app/hooks/shield_hook.py\" || exit 0; exec \"/usr/bin/python3\" \"/h/.claude-shield/app/hooks/shield_hook.py\"",
+                  "timeout": 20
+                }
+              ]
+            },
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            },
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook budget"
+                }
+              ]
+            }
+          ],
+          "Stop": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                }
+              ]
+            }
+          ]
+        },
+        "model": "sonnet"
+      },
+      "result": {
+        "permissions": {
+          "allow": [
+            "Bash(ls:*)"
+          ]
+        },
+        "hooks": {
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            }
+          ],
+          "Stop": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                }
+              ]
+            }
+          ]
+        },
+        "model": "sonnet"
+      }
+    },
+    {
+      "name": "odd shapes",
+      "settings": {
+        "hooks": {
+          "A": "not a list",
+          "B": [
+            1,
+            "x",
+            {
+              "no_hooks": true
+            },
+            {
+              "hooks": "not a list"
+            },
+            {
+              "hooks": [
+                1,
+                null,
+                {
+                  "command": 5
+                },
+                {
+                  "command": "test -f \"/h/.claude-shield/app/hooks/shield_hook.py\" || exit 0; exec \"/usr/bin/python3\" \"/h/.claude-shield/app/hooks/shield_hook.py\""
+                }
+              ]
+            }
+          ],
+          "C": [
+            {
+              "matcher": "x",
+              "hooks": [
+                {
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook"
+                }
+              ],
+              "extra": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      },
+      "result": {
+        "hooks": {
+          "A": "not a list",
+          "B": [
+            1,
+            "x",
+            {
+              "no_hooks": true
+            },
+            {
+              "hooks": "not a list"
+            },
+            {
+              "hooks": [
+                1,
+                null,
+                {
+                  "command": 5
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "hooks not a dict",
+      "settings": {
+        "hooks": [
+          "x"
+        ]
+      },
+      "result": {
+        "hooks": [
+          "x"
+        ]
+      }
+    },
+    {
+      "name": "rtk outside PreToolUse",
+      "settings": {
+        "hooks": {
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "result": {
+        "hooks": {
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rtk command not a string",
+      "settings": {
+        "hooks": {
+          "PreToolUse": [
+            {
+              "hooks": [
+                {
+                  "command": [
+                    "rtk",
+                    "hook"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "result": {
+        "hooks": {
+          "PreToolUse": [
+            {
+              "hooks": [
+                {
+                  "command": [
+                    "rtk",
+                    "hook"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "add": [
+    {
+      "name": "no hooks",
+      "settings": {
+        "model": "opus",
+        "env": {
+          "A": "1"
+        }
+      },
+      "noise_guard": false,
+      "error": null,
+      "result": {
+        "model": "opus",
+        "env": {
+          "A": "1"
+        },
+        "hooks": {
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUseFailure": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreCompact": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "no hooks",
+      "settings": {
+        "model": "opus",
+        "env": {
+          "A": "1"
+        }
+      },
+      "noise_guard": true,
+      "error": null,
+      "result": {
+        "model": "opus",
+        "env": {
+          "A": "1"
+        },
+        "hooks": {
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUseFailure": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreCompact": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "empty hooks",
+      "settings": {
+        "hooks": {}
+      },
+      "noise_guard": false,
+      "error": null,
+      "result": {
+        "hooks": {
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUseFailure": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreCompact": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "empty hooks",
+      "settings": {
+        "hooks": {}
+      },
+      "noise_guard": true,
+      "error": null,
+      "result": {
+        "hooks": {
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUseFailure": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreCompact": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "user and shield hooks",
+      "settings": {
+        "permissions": {
+          "allow": [
+            "Bash(ls:*)"
+          ]
+        },
+        "hooks": {
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                },
+                {
+                  "type": "command",
+                  "command": "test -f \"/h/.claude-shield/app/hooks/shield_hook.py\" || exit 0; exec \"/usr/bin/python3\" \"/h/.claude-shield/app/hooks/shield_hook.py\"",
+                  "timeout": 20
+                }
+              ]
+            },
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            },
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook budget"
+                }
+              ]
+            }
+          ],
+          "Stop": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                }
+              ]
+            }
+          ]
+        },
+        "model": "sonnet"
+      },
+      "noise_guard": false,
+      "error": null,
+      "result": {
+        "permissions": {
+          "allow": [
+            "Bash(ls:*)"
+          ]
+        },
+        "hooks": {
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                },
+                {
+                  "type": "command",
+                  "command": "test -f \"/h/.claude-shield/app/hooks/shield_hook.py\" || exit 0; exec \"/usr/bin/python3\" \"/h/.claude-shield/app/hooks/shield_hook.py\"",
+                  "timeout": 20
+                }
+              ]
+            },
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            },
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            },
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook budget"
+                }
+              ]
+            }
+          ],
+          "Stop": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                }
+              ]
+            }
+          ],
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUseFailure": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreCompact": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ]
+        },
+        "model": "sonnet"
+      }
+    },
+    {
+      "name": "user and shield hooks",
+      "settings": {
+        "permissions": {
+          "allow": [
+            "Bash(ls:*)"
+          ]
+        },
+        "hooks": {
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                },
+                {
+                  "type": "command",
+                  "command": "test -f \"/h/.claude-shield/app/hooks/shield_hook.py\" || exit 0; exec \"/usr/bin/python3\" \"/h/.claude-shield/app/hooks/shield_hook.py\"",
+                  "timeout": 20
+                }
+              ]
+            },
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            },
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook budget"
+                }
+              ]
+            }
+          ],
+          "Stop": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                }
+              ]
+            }
+          ]
+        },
+        "model": "sonnet"
+      },
+      "noise_guard": true,
+      "error": null,
+      "result": {
+        "permissions": {
+          "allow": [
+            "Bash(ls:*)"
+          ]
+        },
+        "hooks": {
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                },
+                {
+                  "type": "command",
+                  "command": "test -f \"/h/.claude-shield/app/hooks/shield_hook.py\" || exit 0; exec \"/usr/bin/python3\" \"/h/.claude-shield/app/hooks/shield_hook.py\"",
+                  "timeout": 20
+                }
+              ]
+            },
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            },
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            },
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook budget"
+                }
+              ]
+            },
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "Stop": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                }
+              ]
+            }
+          ],
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUseFailure": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreCompact": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ]
+        },
+        "model": "sonnet"
+      }
+    },
+    {
+      "name": "odd shapes",
+      "settings": {
+        "hooks": {
+          "A": "not a list",
+          "B": [
+            1,
+            "x",
+            {
+              "no_hooks": true
+            },
+            {
+              "hooks": "not a list"
+            },
+            {
+              "hooks": [
+                1,
+                null,
+                {
+                  "command": 5
+                },
+                {
+                  "command": "test -f \"/h/.claude-shield/app/hooks/shield_hook.py\" || exit 0; exec \"/usr/bin/python3\" \"/h/.claude-shield/app/hooks/shield_hook.py\""
+                }
+              ]
+            }
+          ],
+          "C": [
+            {
+              "matcher": "x",
+              "hooks": [
+                {
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook"
+                }
+              ],
+              "extra": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      },
+      "noise_guard": false,
+      "error": null,
+      "result": {
+        "hooks": {
+          "A": "not a list",
+          "B": [
+            1,
+            "x",
+            {
+              "no_hooks": true
+            },
+            {
+              "hooks": "not a list"
+            },
+            {
+              "hooks": [
+                1,
+                null,
+                {
+                  "command": 5
+                },
+                {
+                  "command": "test -f \"/h/.claude-shield/app/hooks/shield_hook.py\" || exit 0; exec \"/usr/bin/python3\" \"/h/.claude-shield/app/hooks/shield_hook.py\""
+                }
+              ]
+            }
+          ],
+          "C": [
+            {
+              "matcher": "x",
+              "hooks": [
+                {
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook"
+                }
+              ],
+              "extra": [
+                1,
+                2
+              ]
+            }
+          ],
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUseFailure": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreCompact": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "odd shapes",
+      "settings": {
+        "hooks": {
+          "A": "not a list",
+          "B": [
+            1,
+            "x",
+            {
+              "no_hooks": true
+            },
+            {
+              "hooks": "not a list"
+            },
+            {
+              "hooks": [
+                1,
+                null,
+                {
+                  "command": 5
+                },
+                {
+                  "command": "test -f \"/h/.claude-shield/app/hooks/shield_hook.py\" || exit 0; exec \"/usr/bin/python3\" \"/h/.claude-shield/app/hooks/shield_hook.py\""
+                }
+              ]
+            }
+          ],
+          "C": [
+            {
+              "matcher": "x",
+              "hooks": [
+                {
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook"
+                }
+              ],
+              "extra": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      },
+      "noise_guard": true,
+      "error": null,
+      "result": {
+        "hooks": {
+          "A": "not a list",
+          "B": [
+            1,
+            "x",
+            {
+              "no_hooks": true
+            },
+            {
+              "hooks": "not a list"
+            },
+            {
+              "hooks": [
+                1,
+                null,
+                {
+                  "command": 5
+                },
+                {
+                  "command": "test -f \"/h/.claude-shield/app/hooks/shield_hook.py\" || exit 0; exec \"/usr/bin/python3\" \"/h/.claude-shield/app/hooks/shield_hook.py\""
+                }
+              ]
+            }
+          ],
+          "C": [
+            {
+              "matcher": "x",
+              "hooks": [
+                {
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook"
+                }
+              ],
+              "extra": [
+                1,
+                2
+              ]
+            }
+          ],
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUseFailure": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreCompact": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "hooks not a dict",
+      "settings": {
+        "hooks": [
+          "x"
+        ]
+      },
+      "noise_guard": false,
+      "error": "AttributeError",
+      "result": null
+    },
+    {
+      "name": "hooks not a dict",
+      "settings": {
+        "hooks": [
+          "x"
+        ]
+      },
+      "noise_guard": true,
+      "error": "AttributeError",
+      "result": null
+    },
+    {
+      "name": "rtk outside PreToolUse",
+      "settings": {
+        "hooks": {
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "noise_guard": false,
+      "error": null,
+      "result": {
+        "hooks": {
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            },
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUseFailure": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreCompact": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rtk outside PreToolUse",
+      "settings": {
+        "hooks": {
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "noise_guard": true,
+      "error": null,
+      "result": {
+        "hooks": {
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            },
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUseFailure": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreCompact": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rtk command not a string",
+      "settings": {
+        "hooks": {
+          "PreToolUse": [
+            {
+              "hooks": [
+                {
+                  "command": [
+                    "rtk",
+                    "hook"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "noise_guard": false,
+      "error": null,
+      "result": {
+        "hooks": {
+          "PreToolUse": [
+            {
+              "hooks": [
+                {
+                  "command": [
+                    "rtk",
+                    "hook"
+                  ]
+                }
+              ]
+            }
+          ],
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUseFailure": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreCompact": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "rtk command not a string",
+      "settings": {
+        "hooks": {
+          "PreToolUse": [
+            {
+              "hooks": [
+                {
+                  "command": [
+                    "rtk",
+                    "hook"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "noise_guard": true,
+      "error": null,
+      "result": {
+        "hooks": {
+          "PreToolUse": [
+            {
+              "hooks": [
+                {
+                  "command": [
+                    "rtk",
+                    "hook"
+                  ]
+                }
+              ]
+            },
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "UserPromptSubmit": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PostToolUseFailure": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ],
+          "PreCompact": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 10
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "apply_key": [
+    {
+      "current": true,
+      "value": true,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": true,
+      "value": true,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": true,
+      "value": 1,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": true,
+      "value": 1,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": true,
+      "value": 1.0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": true,
+      "value": 1.0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": true,
+      "value": 0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": true,
+      "value": 0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": true,
+            "written": 0
+          }
+        }
+      }
+    },
+    {
+      "current": true,
+      "value": false,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": true,
+      "value": false,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": true,
+            "written": false
+          }
+        }
+      }
+    },
+    {
+      "current": true,
+      "value": "opus",
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": true,
+      "value": "opus",
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": true,
+            "written": "opus"
+          }
+        }
+      }
+    },
+    {
+      "current": true,
+      "value": null,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": true,
+      "value": null,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": true,
+            "written": null
+          }
+        }
+      }
+    },
+    {
+      "current": true,
+      "value": [
+        1,
+        2
+      ],
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": true,
+      "value": [
+        1,
+        2
+      ],
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": true,
+            "written": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "current": true,
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": true,
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": true,
+            "written": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": true,
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": true,
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": true,
+            "written": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": 1,
+      "value": true,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1,
+      "value": true,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1,
+      "value": 1,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1,
+      "value": 1,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1,
+      "value": 1.0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1,
+      "value": 1.0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1,
+      "value": 0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1,
+      "value": 0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 1,
+            "written": 0
+          }
+        }
+      }
+    },
+    {
+      "current": 1,
+      "value": false,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1,
+      "value": false,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 1,
+            "written": false
+          }
+        }
+      }
+    },
+    {
+      "current": 1,
+      "value": "opus",
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1,
+      "value": "opus",
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 1,
+            "written": "opus"
+          }
+        }
+      }
+    },
+    {
+      "current": 1,
+      "value": null,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1,
+      "value": null,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 1,
+            "written": null
+          }
+        }
+      }
+    },
+    {
+      "current": 1,
+      "value": [
+        1,
+        2
+      ],
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1,
+      "value": [
+        1,
+        2
+      ],
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 1,
+            "written": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "current": 1,
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1,
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 1,
+            "written": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": 1,
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1,
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 1,
+            "written": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": 1.0,
+      "value": true,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1.0,
+      "value": true,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1.0,
+      "value": 1,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1.0,
+      "value": 1,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1.0,
+      "value": 1.0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1.0,
+      "value": 1.0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1.0,
+      "value": 0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1.0,
+      "value": 0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 1.0,
+            "written": 0
+          }
+        }
+      }
+    },
+    {
+      "current": 1.0,
+      "value": false,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1.0,
+      "value": false,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 1.0,
+            "written": false
+          }
+        }
+      }
+    },
+    {
+      "current": 1.0,
+      "value": "opus",
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1.0,
+      "value": "opus",
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 1.0,
+            "written": "opus"
+          }
+        }
+      }
+    },
+    {
+      "current": 1.0,
+      "value": null,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1.0,
+      "value": null,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 1.0,
+            "written": null
+          }
+        }
+      }
+    },
+    {
+      "current": 1.0,
+      "value": [
+        1,
+        2
+      ],
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1.0,
+      "value": [
+        1,
+        2
+      ],
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 1.0,
+            "written": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "current": 1.0,
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1.0,
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 1.0,
+            "written": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": 1.0,
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 1.0,
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 1.0,
+            "written": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": 0,
+      "value": true,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 0,
+      "value": true,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 0,
+            "written": true
+          }
+        }
+      }
+    },
+    {
+      "current": 0,
+      "value": 1,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 0,
+      "value": 1,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 0,
+            "written": 1
+          }
+        }
+      }
+    },
+    {
+      "current": 0,
+      "value": 1.0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 0,
+      "value": 1.0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 0,
+            "written": 1.0
+          }
+        }
+      }
+    },
+    {
+      "current": 0,
+      "value": 0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 0,
+      "value": 0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 0,
+      "value": false,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 0,
+      "value": false,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 0,
+      "value": "opus",
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 0,
+      "value": "opus",
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 0,
+            "written": "opus"
+          }
+        }
+      }
+    },
+    {
+      "current": 0,
+      "value": null,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 0,
+      "value": null,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 0,
+            "written": null
+          }
+        }
+      }
+    },
+    {
+      "current": 0,
+      "value": [
+        1,
+        2
+      ],
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 0,
+      "value": [
+        1,
+        2
+      ],
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 0,
+            "written": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "current": 0,
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 0,
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 0,
+            "written": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": 0,
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": 0,
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": 0,
+            "written": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": false,
+      "value": true,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": false,
+      "value": true,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": false,
+            "written": true
+          }
+        }
+      }
+    },
+    {
+      "current": false,
+      "value": 1,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": false,
+      "value": 1,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": false,
+            "written": 1
+          }
+        }
+      }
+    },
+    {
+      "current": false,
+      "value": 1.0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": false,
+      "value": 1.0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": false,
+            "written": 1.0
+          }
+        }
+      }
+    },
+    {
+      "current": false,
+      "value": 0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": false,
+      "value": 0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": false,
+      "value": false,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": false,
+      "value": false,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": false,
+      "value": "opus",
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": false,
+      "value": "opus",
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": false,
+            "written": "opus"
+          }
+        }
+      }
+    },
+    {
+      "current": false,
+      "value": null,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": false,
+      "value": null,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": false,
+            "written": null
+          }
+        }
+      }
+    },
+    {
+      "current": false,
+      "value": [
+        1,
+        2
+      ],
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": false,
+      "value": [
+        1,
+        2
+      ],
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": false,
+            "written": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "current": false,
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": false,
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": false,
+            "written": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": false,
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": false,
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": false,
+            "written": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": "opus",
+      "value": true,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": "opus",
+      "value": true,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": "opus",
+            "written": true
+          }
+        }
+      }
+    },
+    {
+      "current": "opus",
+      "value": 1,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": "opus",
+      "value": 1,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": "opus",
+            "written": 1
+          }
+        }
+      }
+    },
+    {
+      "current": "opus",
+      "value": 1.0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": "opus",
+      "value": 1.0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": "opus",
+            "written": 1.0
+          }
+        }
+      }
+    },
+    {
+      "current": "opus",
+      "value": 0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": "opus",
+      "value": 0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": "opus",
+            "written": 0
+          }
+        }
+      }
+    },
+    {
+      "current": "opus",
+      "value": false,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": "opus",
+      "value": false,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": "opus",
+            "written": false
+          }
+        }
+      }
+    },
+    {
+      "current": "opus",
+      "value": "opus",
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": "opus",
+      "value": "opus",
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": "opus",
+      "value": null,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": "opus",
+      "value": null,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": "opus",
+            "written": null
+          }
+        }
+      }
+    },
+    {
+      "current": "opus",
+      "value": [
+        1,
+        2
+      ],
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": "opus",
+      "value": [
+        1,
+        2
+      ],
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": "opus",
+            "written": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "current": "opus",
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": "opus",
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": "opus",
+            "written": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": "opus",
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": "opus",
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": "opus",
+            "written": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": null,
+      "value": true,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": null,
+      "value": true,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": null,
+            "written": true
+          }
+        }
+      }
+    },
+    {
+      "current": null,
+      "value": 1,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": null,
+      "value": 1,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": null,
+            "written": 1
+          }
+        }
+      }
+    },
+    {
+      "current": null,
+      "value": 1.0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": null,
+      "value": 1.0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": null,
+            "written": 1.0
+          }
+        }
+      }
+    },
+    {
+      "current": null,
+      "value": 0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": null,
+      "value": 0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": null,
+            "written": 0
+          }
+        }
+      }
+    },
+    {
+      "current": null,
+      "value": false,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": null,
+      "value": false,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": null,
+            "written": false
+          }
+        }
+      }
+    },
+    {
+      "current": null,
+      "value": "opus",
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": null,
+      "value": "opus",
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": null,
+            "written": "opus"
+          }
+        }
+      }
+    },
+    {
+      "current": null,
+      "value": null,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": null,
+      "value": null,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": null,
+      "value": [
+        1,
+        2
+      ],
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": null,
+      "value": [
+        1,
+        2
+      ],
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": null,
+            "written": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "current": null,
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": null,
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": null,
+            "written": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": null,
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": null,
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": null,
+            "written": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": true,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": true,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": [
+              1,
+              2
+            ],
+            "written": true
+          }
+        }
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": 1,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": 1,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": [
+              1,
+              2
+            ],
+            "written": 1
+          }
+        }
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": 1.0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": 1.0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": [
+              1,
+              2
+            ],
+            "written": 1.0
+          }
+        }
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": 0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": 0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": [
+              1,
+              2
+            ],
+            "written": 0
+          }
+        }
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": false,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": false,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": [
+              1,
+              2
+            ],
+            "written": false
+          }
+        }
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": "opus",
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": "opus",
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": [
+              1,
+              2
+            ],
+            "written": "opus"
+          }
+        }
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": null,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": null,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": [
+              1,
+              2
+            ],
+            "written": null
+          }
+        }
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": [
+        1,
+        2
+      ],
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": [
+        1,
+        2
+      ],
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": [
+              1,
+              2
+            ],
+            "written": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": [
+        1,
+        2
+      ],
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": [
+              1,
+              2
+            ],
+            "written": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": true,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": true,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            },
+            "written": true
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": 1,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": 1,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            },
+            "written": 1
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": 1.0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": 1.0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            },
+            "written": 1.0
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": 0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": 0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            },
+            "written": 0
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": false,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": false,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            },
+            "written": false
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": "opus",
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": "opus",
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            },
+            "written": "opus"
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": null,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": null,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            },
+            "written": null
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": [
+        1,
+        2
+      ],
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": [
+        1,
+        2
+      ],
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            },
+            "written": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": true,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": true,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": true,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            },
+            "written": true
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": 1,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": 1,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            },
+            "written": 1
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": 1.0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": 1.0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 1.0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            },
+            "written": 1.0
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": 0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": 0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": 0,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            },
+            "written": 0
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": false,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": false,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": false,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            },
+            "written": false
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": "opus",
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": "opus",
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": "opus",
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            },
+            "written": "opus"
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": null,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": null,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": null,
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            },
+            "written": null
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": [
+        1,
+        2
+      ],
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": [
+        1,
+        2
+      ],
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "effortLevel": [
+          1,
+          2
+        ],
+        "last": 2
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            },
+            "written": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": false,
+      "settings": {
+        "first": 1,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        },
+        "last": 2
+      },
+      "manifest": {
+        "version": "1"
+      }
+    },
+    {
+      "current": "missing",
+      "value": true,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": true
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": true
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": true,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": true
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": true
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": 1,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": 1
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": 1
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": 1,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": 1
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": 1
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": 1.0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": 1.0
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": 1.0
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": 1.0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": 1.0
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": 1.0
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": 0,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": 0
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": 0
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": 0,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": 0
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": 0
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": false,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": false
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": false
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": false,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": false
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": false
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": "opus",
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": "opus"
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": "opus"
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": "opus",
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": "opus"
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": "opus"
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": null,
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": null
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": null
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": null,
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": null
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": null
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": [
+        1,
+        2
+      ],
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": [
+          1,
+          2
+        ]
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": [
+        1,
+        2
+      ],
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": [
+          1,
+          2
+        ]
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": [
+              1,
+              2
+            ]
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        }
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": {
+        "a": 1,
+        "b": [
+          1.0,
+          true
+        ]
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": {
+          "a": 1,
+          "b": [
+            1.0,
+            true
+          ]
+        }
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": {
+              "a": 1,
+              "b": [
+                1.0,
+                true
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": false,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        }
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": "missing",
+      "value": {
+        "b": [
+          1,
+          1
+        ],
+        "a": 1.0
+      },
+      "force": true,
+      "manifest_before": {
+        "version": "1"
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "first": 1,
+        "last": 2,
+        "effortLevel": {
+          "b": [
+            1,
+            1
+          ],
+          "a": 1.0
+        }
+      },
+      "manifest": {
+        "version": "1",
+        "keys": {
+          "effortLevel": {
+            "original_present": false,
+            "original": null,
+            "written": {
+              "b": [
+                1,
+                1
+              ],
+              "a": 1.0
+            }
+          }
+        }
+      }
+    },
+    {
+      "current": "low",
+      "value": "high",
+      "force": true,
+      "manifest_before": {
+        "keys": [
+          1
+        ]
+      },
+      "error": "AttributeError",
+      "result": null,
+      "settings": {
+        "effortLevel": "low"
+      },
+      "manifest": {
+        "keys": [
+          1
+        ]
+      }
+    },
+    {
+      "current": "low",
+      "value": "high",
+      "force": true,
+      "manifest_before": {
+        "keys": {
+          "effortLevel": null
+        }
+      },
+      "error": null,
+      "result": true,
+      "settings": {
+        "effortLevel": "high"
+      },
+      "manifest": {
+        "keys": {
+          "effortLevel": {
+            "original_present": true,
+            "original": "low",
+            "written": "high"
+          }
+        }
+      }
+    },
+    {
+      "current": "low",
+      "value": "high",
+      "force": true,
+      "manifest_before": {
+        "keys": {
+          "effortLevel": "x"
+        }
+      },
+      "error": "TypeError",
+      "result": null,
+      "settings": {
+        "effortLevel": "high"
+      },
+      "manifest": {
+        "keys": {
+          "effortLevel": "x"
+        }
+      }
+    }
+  ],
+  "restore_keys": [
+    {
+      "settings_before": {
+        "a": 2,
+        "b": 3,
+        "c": 4
+      },
+      "manifest": {
+        "keys": {
+          "a": {
+            "original_present": true,
+            "original": 1,
+            "written": 2
+          },
+          "b": {
+            "original_present": false,
+            "original": null,
+            "written": 3
+          },
+          "c": {
+            "original_present": true,
+            "original": 0,
+            "written": 9
+          }
+        }
+      },
+      "error": null,
+      "result": [
+        "a",
+        "b"
+      ],
+      "settings": {
+        "a": 1,
+        "c": 4
+      }
+    },
+    {
+      "settings_before": {
+        "a": 1.0,
+        "n": {
+          "x": [
+            1,
+            true
+          ]
+        }
+      },
+      "manifest": {
+        "keys": {
+          "a": {
+            "original_present": 1,
+            "original": "back",
+            "written": true
+          },
+          "n": {
+            "original_present": 0,
+            "written": {
+              "x": [
+                1.0,
+                1
+              ]
+            }
+          }
+        }
+      },
+      "error": null,
+      "result": [
+        "a",
+        "n"
+      ],
+      "settings": {
+        "a": "back"
+      }
+    },
+    {
+      "settings_before": {
+        "a": null
+      },
+      "manifest": {
+        "keys": {
+          "a": {
+            "original_present": true
+          }
+        }
+      },
+      "error": null,
+      "result": [
+        "a"
+      ],
+      "settings": {
+        "a": null
+      }
+    },
+    {
+      "settings_before": {
+        "a": 1
+      },
+      "manifest": {},
+      "error": null,
+      "result": [],
+      "settings": {
+        "a": 1
+      }
+    },
+    {
+      "settings_before": {
+        "a": 1
+      },
+      "manifest": {
+        "keys": {
+          "a": "not a dict"
+        }
+      },
+      "error": "AttributeError",
+      "result": null,
+      "settings": {
+        "a": 1
+      }
+    },
+    {
+      "settings_before": {
+        "a": 1
+      },
+      "manifest": {
+        "keys": [
+          "a"
+        ]
+      },
+      "error": "AttributeError",
+      "result": null,
+      "settings": {
+        "a": 1
+      }
+    }
+  ],
+  "has_rtk_hook": [
+    {
+      "name": "no hooks",
+      "settings": {
+        "model": "opus",
+        "env": {
+          "A": "1"
+        }
+      },
+      "result": false
+    },
+    {
+      "name": "empty hooks",
+      "settings": {
+        "hooks": {}
+      },
+      "result": false
+    },
+    {
+      "name": "user and shield hooks",
+      "settings": {
+        "permissions": {
+          "allow": [
+            "Bash(ls:*)"
+          ]
+        },
+        "hooks": {
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                },
+                {
+                  "type": "command",
+                  "command": "test -f \"/h/.claude-shield/app/hooks/shield_hook.py\" || exit 0; exec \"/usr/bin/python3\" \"/h/.claude-shield/app/hooks/shield_hook.py\"",
+                  "timeout": 20
+                }
+              ]
+            },
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            },
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook budget"
+                }
+              ]
+            }
+          ],
+          "Stop": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                }
+              ]
+            }
+          ]
+        },
+        "model": "sonnet"
+      },
+      "result": true
+    },
+    {
+      "name": "odd shapes",
+      "settings": {
+        "hooks": {
+          "A": "not a list",
+          "B": [
+            1,
+            "x",
+            {
+              "no_hooks": true
+            },
+            {
+              "hooks": "not a list"
+            },
+            {
+              "hooks": [
+                1,
+                null,
+                {
+                  "command": 5
+                },
+                {
+                  "command": "test -f \"/h/.claude-shield/app/hooks/shield_hook.py\" || exit 0; exec \"/usr/bin/python3\" \"/h/.claude-shield/app/hooks/shield_hook.py\""
+                }
+              ]
+            }
+          ],
+          "C": [
+            {
+              "matcher": "x",
+              "hooks": [
+                {
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook"
+                }
+              ],
+              "extra": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      },
+      "result": false
+    },
+    {
+      "name": "hooks not a dict",
+      "settings": {
+        "hooks": [
+          "x"
+        ]
+      },
+      "result": false
+    },
+    {
+      "name": "rtk outside PreToolUse",
+      "settings": {
+        "hooks": {
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "result": false
+    },
+    {
+      "name": "rtk command not a string",
+      "settings": {
+        "hooks": {
+          "PreToolUse": [
+            {
+              "hooks": [
+                {
+                  "command": [
+                    "rtk",
+                    "hook"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "result": true
+    }
+  ],
+  "shield_events": [
+    {
+      "name": "no hooks",
+      "settings": {
+        "model": "opus",
+        "env": {
+          "A": "1"
+        }
+      },
+      "result": {}
+    },
+    {
+      "name": "empty hooks",
+      "settings": {
+        "hooks": {}
+      },
+      "result": {}
+    },
+    {
+      "name": "user and shield hooks",
+      "settings": {
+        "permissions": {
+          "allow": [
+            "Bash(ls:*)"
+          ]
+        },
+        "hooks": {
+          "SessionStart": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                },
+                {
+                  "type": "command",
+                  "command": "test -f \"/h/.claude-shield/app/hooks/shield_hook.py\" || exit 0; exec \"/usr/bin/python3\" \"/h/.claude-shield/app/hooks/shield_hook.py\"",
+                  "timeout": 20
+                }
+              ]
+            },
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook",
+                  "timeout": 20
+                }
+              ]
+            }
+          ],
+          "PreToolUse": [
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            },
+            {
+              "matcher": "Bash",
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook budget"
+                }
+              ]
+            }
+          ],
+          "Stop": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "~/bin/notify.sh",
+                  "timeout": 5
+                }
+              ]
+            }
+          ]
+        },
+        "model": "sonnet"
+      },
+      "result": {
+        "SessionStart": 2,
+        "PreToolUse": 1
+      }
+    },
+    {
+      "name": "odd shapes",
+      "settings": {
+        "hooks": {
+          "A": "not a list",
+          "B": [
+            1,
+            "x",
+            {
+              "no_hooks": true
+            },
+            {
+              "hooks": "not a list"
+            },
+            {
+              "hooks": [
+                1,
+                null,
+                {
+                  "command": 5
+                },
+                {
+                  "command": "test -f \"/h/.claude-shield/app/hooks/shield_hook.py\" || exit 0; exec \"/usr/bin/python3\" \"/h/.claude-shield/app/hooks/shield_hook.py\""
+                }
+              ]
+            }
+          ],
+          "C": [
+            {
+              "matcher": "x",
+              "hooks": [
+                {
+                  "command": "test -x \"/h/.claude-shield/app/hooks/shield-hook\" || exit 0; exec \"/h/.claude-shield/app/hooks/shield-hook\" hook"
+                }
+              ],
+              "extra": [
+                1,
+                2
+              ]
+            }
+          ]
+        }
+      },
+      "result": {
+        "B": 1,
+        "C": 1
+      }
+    },
+    {
+      "name": "hooks not a dict",
+      "settings": {
+        "hooks": [
+          "x"
+        ]
+      },
+      "result": {}
+    },
+    {
+      "name": "rtk outside PreToolUse",
+      "settings": {
+        "hooks": {
+          "PostToolUse": [
+            {
+              "hooks": [
+                {
+                  "type": "command",
+                  "command": "rtk hook claude"
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "result": {}
+    },
+    {
+      "name": "rtk command not a string",
+      "settings": {
+        "hooks": {
+          "PreToolUse": [
+            {
+              "hooks": [
+                {
+                  "command": [
+                    "rtk",
+                    "hook"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "result": {}
+    }
+  ]
+}
