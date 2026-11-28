@@ -720,9 +720,8 @@ fn summary_block(summary: &Summary, last: Last, columns: usize, style: Style) ->
     let title_width = summary.title.chars().count();
     let title_fits = title_width + 6 <= columns;
     let room = columns.saturating_sub(6);
-    // A row's start never wraps, so one wider than the box would push its border off the line.
-    let starts_fit = rows.iter().all(|row| row.lead_width < room);
-    let boxed = title_fits && starts_fit;
+    let rows_fit = rows.iter().all(|row| row_fits(row, room));
+    let boxed = title_fits && rows_fit;
     let (mut block, ends) = if boxed {
         let lines = fitted_rows(&rows, room, style);
         let note = note_block(&summary.title, &lines, last, style);
@@ -830,13 +829,27 @@ fn state_color(state: State) -> Color {
     }
 }
 
-/// Each row wrapped to `room` columns, then painted, with its visible width.
+/// A row's start never wraps, and neither does a path or a command in its tail, so a row whose
+/// start or whole tail is wider than the note would push its border off the line.
+fn row_fits(row: &Row, room: usize) -> bool {
+    let start_fits = row.lead_width < room;
+    let tail_room = room.saturating_sub(row.lead_width);
+    let tail_stays_whole = keeps_whole(&row.tail, tail_room);
+    start_fits && !tail_stays_whole
+}
+
+/// Each row wrapped to `room` columns, then painted, with its visible width. A tail that holds a
+/// path or a command to copy stays whole, for the terminal to wrap.
 fn fitted_rows(rows: &[Row], room: usize, style: Style) -> Vec<(String, usize)> {
     let mut lines = Vec::new();
     for row in rows {
         let tail_room = room.saturating_sub(row.lead_width);
         let indent = " ".repeat(row.lead_width);
-        for (index, piece) in wrapped(&row.tail, tail_room).iter().enumerate() {
+        let mut pieces = wrapped(&row.tail, tail_room);
+        if keeps_whole(&row.tail, tail_room) {
+            pieces = vec![row.tail.clone()];
+        }
+        for (index, piece) in pieces.iter().enumerate() {
             let mut line = indent.clone();
             if index == 0 {
                 line = row.lead.clone();
@@ -1898,6 +1911,19 @@ mod tests {
     fn an_item_too_wide_for_a_note_keeps_the_items_behind_the_bar() {
         let (block, _) = summary_block(&install_summary(), Last::Mark, 40, RICH);
         assert!(block.starts_with("│\n◇  Installed claude-shield 0.1.0\n│  ✓ ~/.claude-shield/bin/claude-shield\n"), "{block}");
+    }
+
+    #[test]
+    fn a_path_too_wide_for_a_note_stays_whole_behind_the_bar() {
+        let backup = "~/.claude-shield/backups/settings.20261128-095432.json";
+        let mut summary = install_summary();
+        summary.items[0].lines.push(Line::labeled("backup", backup));
+        let (narrow, _) = summary_block(&summary, Last::Mark, 64, RICH);
+        assert!(narrow.starts_with("│\n◇  Installed claude-shield 0.1.0\n"), "{narrow}");
+        assert!(narrow.contains(&format!("│    backup: {backup}\n")), "{narrow}");
+        let (wide, _) = summary_block(&summary, Last::Mark, 80, RICH);
+        assert!(wide.contains("╯"), "{wide}");
+        assert!(wide.contains(&format!("│    backup: {backup}")), "{wide}");
     }
 
     #[test]
