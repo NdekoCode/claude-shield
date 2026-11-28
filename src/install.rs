@@ -326,9 +326,62 @@ fn cargo_build(cargo: &Path, cargo_manifest: &Path, target_dir: &Path) -> Result
     tools::run_captured(&argv, Stdin::Null, Some(BUILD_TIMEOUT_SECONDS))
 }
 
+pub(crate) const ADVISOR_KEY: &str = "advisorModel";
+
+/// The advisor this install would turn on: the profile's, when settings.json has none and
+/// claude-shield neither set one before nor heard a no.
+fn advisor_to_turn_on(settings: &Map<String, Value>, manifest: &Map<String, Value>, config: &Value) -> Result<Option<String>> {
+    let profile = config::active_profile(config)?;
+    let profile_settings = items_of(profile, "settings", config::ACTIVE_PROFILE_SETTINGS)?;
+    let Some(advisor) = profile_settings.get(ADVISOR_KEY) else {
+        return Ok(None);
+    };
+    let has_one = settings.contains_key(ADVISOR_KEY);
+    let decided = settings_file::has_record(manifest, ADVISOR_KEY);
+    if has_one || decided {
+        return Ok(None);
+    }
+    Ok(Some(json_value::text_of(advisor)))
+}
+
+/// Each advisor call sends the whole conversation to a stronger model, billed apart: the owner
+/// says yes before it is on. Short enough for an 80-column terminal, since questions do not wrap.
+fn advisor_question(model: &str) -> String {
+    format!("Turn on the advisor ({model})? Each call costs extra usage. [y/N] ")
+}
+
+/// Whether the owner said yes. A no is recorded in installed.json, so later installs and updates
+/// leave the advisor off.
+fn ask_about_advisor(settings: &Map<String, Value>, manifest: &mut Map<String, Value>, config: &Value, ask: &mut dyn FnMut(&str) -> bool) -> Result<bool> {
+    let Some(model) = advisor_to_turn_on(settings, manifest, config)? else {
+        return Ok(false);
+    };
+    let wanted = ask(&advisor_question(&model));
+    if !wanted {
+        settings_file::refuse_key(manifest, ADVISOR_KEY)?;
+    }
+    Ok(wanted)
+}
+
+/// For an advisor turned on without the owner's yes: no terminal to ask on, or a profile chosen by
+/// name. `/advisor off` removes the key, and a removed key stays out of later installs.
+pub(crate) fn advisor_notice(model: &str) -> String {
+    format!(
+        "The advisor is on ({model}): each call sends the whole conversation and costs extra usage. \
+         Type `/advisor off` in Claude to turn it off; it stays off when you update."
+    )
+}
+
+fn unasked_advisor_warning(written: Option<&str>, owner_said_yes: bool) -> Option<String> {
+    if owner_said_yes {
+        return None;
+    }
+    written.map(advisor_notice)
+}
+
 /// Whether the noisy-command guard is on, from guards.noise_guard: "on" is on, "auto" or a missing
 /// setting is on only when rtk does not filter command output already, anything else is off.
-fn noise_guard_on(config: &Value, rtk_present: bool) -> Result<bool> {
+pub(crate) fn noise_guard_on(config: &Value, rtk_present: bool) -> Result<bool> {
     let guards = json_value::item(config, "guards")?;
     let setting = json_value::get(guards, "noise_guard")?;
     let Some(setting) = setting else {
@@ -354,6 +407,7 @@ struct SettingsSummary {
     backup: PathBuf,
     noise_guard: bool,
     changed_keys: Vec<String>,
+    advisor_written: Option<String>,
 }
 
 struct SettingsChange {
@@ -361,6 +415,8 @@ struct SettingsChange {
     manifest: Map<String, Value>,
     noise_guard: bool,
     changed_keys: Vec<String>,
+    /// The advisor model this change writes, if it writes one.
+    advisor_written: Option<String>,
 }
 
 /// The install also runs it on the first read of settings.json, before any write, so a
@@ -373,11 +429,16 @@ fn changed_settings(mut settings: Map<String, Value>, mut manifest: Map<String, 
     settings_file::remove_shield_hooks(&mut settings);
     settings_file::add_shield_hooks(&mut settings, command, noise_guard)?;
     let mut changed_keys = Vec::new();
+    let mut advisor_written = None;
     let profile = config::active_profile(config)?;
     for (key, value) in &items_of(profile, "settings", config::ACTIVE_PROFILE_SETTINGS)? {
         let changed = settings_file::apply_key(&mut settings, &mut manifest, key, value, force_profile)?;
         if changed {
             changed_keys.push(format!("{key}={}", json_value::setting_text(value)));
+        }
+        let wrote_advisor = changed && key == ADVISOR_KEY;
+        if wrote_advisor {
+            advisor_written = Some(json_value::text_of(value));
         }
     }
     for (key, value) in &items_of(config, "quiet_settings", "\"quiet_settings\" in config.json")? {
@@ -386,7 +447,7 @@ fn changed_settings(mut settings: Map<String, Value>, mut manifest: Map<String, 
             changed_keys.push(format!("{key}={}", json_value::setting_text(value)));
         }
     }
-    Ok(SettingsChange { settings, manifest, noise_guard, changed_keys })
+    Ok(SettingsChange { settings, manifest, noise_guard, changed_keys, advisor_written })
 }
 
 fn update_settings(settings: Map<String, Value>, config: &Value, force_profile: bool, binary: &Path) -> Result<SettingsSummary> {
@@ -401,7 +462,12 @@ fn update_settings(settings: Map<String, Value>, config: &Value, force_profile: 
     let installed_at = chrono::Local::now().format("%Y-%m-%d %H:%M:%S").to_string();
     manifest.insert("installed_at".to_string(), json!(installed_at));
     write_manifest(manifest)?;
-    Ok(SettingsSummary { backup, noise_guard: change.noise_guard, changed_keys: change.changed_keys })
+    Ok(SettingsSummary {
+        backup,
+        noise_guard: change.noise_guard,
+        changed_keys: change.changed_keys,
+        advisor_written: change.advisor_written,
+    })
 }
 
 /// The checkout `update` builds from. A given --source is recorded as its real path. Without one
@@ -441,6 +507,12 @@ pub fn install(source: Option<&Path>, tools: ToolChoice, profile_name: Option<&s
     config::save_config(&config)?;
     let mut manifest = read_manifest();
     record_source(&mut manifest, source)?;
+    // A profile chosen by name is applied whole, its advisor too.
+    let asks_about_advisor = terminal && !force_profile;
+    let mut owner_wants_advisor = false;
+    if asks_about_advisor {
+        owner_wants_advisor = ask_about_advisor(&current, &mut manifest, &config, &mut crate::cli::ask_yes)?;
+    }
     // From the first read: a "hooks" key that `rtk init` creates later is not the user's.
     if !manifest.contains_key("hooks_key_existed") {
         let hooks_key_existed = current.contains_key("hooks");
@@ -467,6 +539,10 @@ pub fn install(source: Option<&Path>, tools: ToolChoice, profile_name: Option<&s
         warnings.push(warning);
     }
     if let Some(warning) = hints::claude_install_warning() {
+        warnings.push(warning);
+    }
+    let advisor_written = settings_summary.advisor_written.as_deref();
+    if let Some(warning) = unasked_advisor_warning(advisor_written, owner_wants_advisor) {
         warnings.push(warning);
     }
     let profile = json_value::item(&config, "profile")?;
@@ -946,6 +1022,89 @@ mod tests {
         let before = config.clone();
         replace_old_defaults(&mut config, &defaults());
         assert_eq!(config, before);
+    }
+
+    fn advisor_config() -> Value {
+        json!({
+            "profile": "pro20",
+            "profiles": {"pro20": {"settings": {"model": "sonnet", "advisorModel": "opus"}}},
+            "guards": {}
+        })
+    }
+
+    /// The questions asked, each answered with `answer`, and the settings the install then writes.
+    fn install_answering(settings: Map<String, Value>, mut manifest: Map<String, Value>, answer: bool) -> (Vec<String>, Map<String, Value>) {
+        let config = advisor_config();
+        let mut asked = Vec::new();
+        let mut ask = |question: &str| {
+            asked.push(question.to_string());
+            answer
+        };
+        let said_yes = ask_about_advisor(&settings, &mut manifest, &config, &mut ask).unwrap();
+        assert_eq!(said_yes, answer && !asked.is_empty());
+        let change = changed_settings(settings, manifest, &config, false, "").unwrap();
+        let warning = unasked_advisor_warning(change.advisor_written.as_deref(), said_yes);
+        assert_eq!(warning, None, "an install that asked says nothing more");
+        (asked, change.settings)
+    }
+
+    /// The warning of an install that does not ask, as with no terminal or a profile chosen by name.
+    fn warning_without_asking(settings: Map<String, Value>, force_profile: bool) -> Option<String> {
+        let config = advisor_config();
+        let change = changed_settings(settings, Map::new(), &config, force_profile, "").unwrap();
+        unasked_advisor_warning(change.advisor_written.as_deref(), false)
+    }
+
+    #[test]
+    fn a_no_to_the_advisor_keeps_it_out_of_the_settings() {
+        let (asked, settings) = install_answering(Map::new(), Map::new(), false);
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert!(asked[0].starts_with("Turn on the advisor (opus)?"), "{}", asked[0]);
+        assert!(asked[0].contains("extra usage"), "{}", asked[0]);
+        assert!(!settings.contains_key("advisorModel"), "{settings:?}");
+        assert_eq!(settings["model"], json!("sonnet"));
+    }
+
+    #[test]
+    fn a_yes_to_the_advisor_turns_it_on() {
+        let (_, settings) = install_answering(Map::new(), Map::new(), true);
+        assert_eq!(settings["advisorModel"], json!("opus"));
+    }
+
+    #[test]
+    fn the_advisor_question_comes_once_and_never_over_the_owner_s_value() {
+        let mut own = Map::new();
+        own.insert("advisorModel".to_string(), json!("sonnet"));
+        let (asked, settings) = install_answering(own, Map::new(), true);
+        assert!(asked.is_empty(), "{asked:?}");
+        assert_eq!(settings["advisorModel"], json!("sonnet"));
+        let mut refused = Map::new();
+        settings_file::refuse_key(&mut refused, "advisorModel").unwrap();
+        let (asked, settings) = install_answering(Map::new(), refused, true);
+        assert!(asked.is_empty(), "{asked:?}");
+        assert!(!settings.contains_key("advisorModel"), "{settings:?}");
+    }
+
+    #[test]
+    fn an_install_that_cannot_ask_says_the_advisor_is_on() {
+        let warning = warning_without_asking(Map::new(), false).expect("a warning");
+        assert!(warning.starts_with("The advisor is on (opus): "), "{warning}");
+        assert!(warning.contains("extra usage"), "{warning}");
+        assert!(warning.contains("`/advisor off`"), "{warning}");
+    }
+
+    #[test]
+    fn a_profile_chosen_by_name_says_it_replaced_the_owner_s_advisor() {
+        let mut own = Map::new();
+        own.insert("advisorModel".to_string(), json!("sonnet"));
+        let kept = warning_without_asking(own.clone(), false);
+        assert_eq!(kept, None);
+        let replaced = warning_without_asking(own, true).expect("a warning");
+        assert!(replaced.starts_with("The advisor is on (opus): "), "{replaced}");
+        let mut same = Map::new();
+        same.insert("advisorModel".to_string(), json!("opus"));
+        let unchanged = warning_without_asking(same, true);
+        assert_eq!(unchanged, None, "an advisor already on is no news");
     }
 
     #[test]

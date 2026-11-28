@@ -111,6 +111,8 @@ claude-shield run "add password reset with email and tests"
 5. When the build says it is done but tests are red, up to 2 repair sessions fix the cause.
 6. The review model reads the changes, and you see the decisions and what every session cost.
 
+On a terminal you see each session at work: what Claude says, the tools it ran, its agents, its time and its tokens. A question Claude asks shows with its choices, and your answer goes back to the same session. You can also type a message on the `❯` line under the live view: Enter sends it to the session, which reads it after its running tools.
+
 A run never commits, pushes or starts `/ship`. Type `/code-review` and `/ship` in Claude yourself when the branch is ready. A small task such as `claude-shield run "rename getUser to fetchUser"` skips the plan and runs on the quick model.
 
 After the cost, the run prints what claude-shield saved, as an estimate. Sample output:
@@ -122,6 +124,8 @@ Saved about $6.70 of $9.80 (68%) on this run (estimate).
 How it is counted: claude-shield savings --explain
 ```
 
+The fresh-sessions line compares the run with one conversation doing the whole task. If you would have typed `/clear` between steps yourself, you saved less: read it as the most it could be.
+
 ### Profiles
 
 | Profile | Main model | Advisor | Plan | Build | Review | Quick |
@@ -131,7 +135,7 @@ How it is counted: claude-shield savings --explain
 
 `pro20` is made for Claude Pro ($20) and `max100` for Claude Max ($100). With `max100`, Fable is only the advisor of your own conversations: runs never call it.
 
-The install sets the main model, the advisor and the effort only where you have no value. `claude-shield profile <name>` sets them for real, and the uninstall puts your previous values back.
+The install sets the main model, the advisor and the effort only where you have no value. On a terminal it asks before it turns the advisor on, since each advisor call sends the whole conversation and is billed apart; a no stays recorded. With no terminal to ask on, or with a profile chosen by name, it turns the advisor on and says so, with `/advisor off` to turn it off. A value you remove after the install stays removed when you update. `claude-shield profile <name>` sets them for real, and the uninstall puts your previous values back.
 
 ### Update
 
@@ -151,14 +155,39 @@ From the checkout:
 
 It puts your settings back, key by key, unless you changed a key yourself since the install. Add `--purge` to also delete `~/.claude-shield`, savings history included. Project folders named `.claude-shield/` stay, since they hold your plans and decisions. The companion tools stay too, and the uninstall prints how to remove each one.
 
+## Trade-offs
+
+Some parts of claude-shield cost tokens, time or control. These are the ones to know before you install, with the setting that changes each one when there is one.
+
+### In your Claude Code setup
+
+- It applies to every project. The hooks go into `~/.claude/settings.json`, so every session on the machine gets the rules and the guards, and every git repository you open gets a `.claude-shield/` folder that git ignores. `project.auto_init` set to false stops the folder and the code map, but nothing turns the hooks off for one project.
+- Every session starts with about 340 words of rules. The project's test, build and lint commands come with them, and every message re-reads both, which matters most across many short sessions.
+- The advisor rule spends tokens. Each advisor call sends the whole conversation to another model: Opus with `pro20`, or Fable with `max100`, which Claude Code's docs say can bill usage credits instead of your plan's limits.
+- The hooks run on every message and every tool call. Each event starts the program, and a hook that fails stays silent: `claude-shield doctor` warns when `~/.claude-shield/logs/hook-errors.log` is not empty.
+- Without rtk, noisy commands are refused. A test, build or lint command with no pipe or quiet flag is denied, and the quieter one suggested keeps only the last 40 lines. `guards.noise_guard` set to `off` turns this off.
+- Two Claude Code features go off. Where you have no value, the install sets `promptSuggestionEnabled` and `awaySummaryEnabled` to false; set either to true in your own `settings.json` to keep it.
+- It builds from source. The install needs Rust 1.89 and a first build of a minute or two, and `claude-shield update` rebuilds the checkout you installed from, so keep that folder.
+
+### In a headless run
+
+- Sessions act without asking you. They run in Claude Code's `auto` permission mode, so you approve the plan, not each edit or command. `run.permission_mode` set to `acceptEdits` is stricter, with `run.allowed_checks` set to true so the tests still run.
+- Your uncommitted changes join the run's. The final review reads `git diff HEAD`, so commit your own work before you start.
+- Reviews and repairs are extra sessions. A run adds a plan review and a final review on Opus, which the savings estimate counts as spent, and up to 2 repair sessions when tests stay red. `run.plan_review` and `run.final_review` set to false skip the reviews, and `claude-shield quick` runs one session with neither.
+- Tests run after every build session. They run for up to 10 minutes each time, in each changed repository; for a slow suite or one that needs a database, set `run.tests_between_sessions` to false.
+- A step marked too low runs on a small model. A `[simple]` step runs on Haiku, and the level only goes up in the repair sessions, once tests stay red. Read the marks before you type `go`, and ask for a change such as "step 3 is hard".
+- A run waits for you. The archive question, the plan approval and each question Claude asks during a session wait for your answer in the terminal, so nothing goes on while you are away. With `--yes` or with no terminal, the run answers the first two itself, and a session lists its questions under `## Needs you` in the handoff instead.
+- Sessions cannot answer prompts. Headless sessions have no terminal, so a password or yes/no prompt fails at once; do those steps yourself before the run.
+- Usage limits are not tracked. A failed plan or build session stops the run, whatever the cause, and `claude-shield resume` continues it later.
+
 ## Limits
 
-- Savings are estimates. They are priced at the API rates in `templates/prices.json`, read on 2026-11-27. Interactive conversations are not estimated.
+- Savings are estimates. They compare the run with one that never happened: the whole task in one conversation, every step on your own model. They are priced at the API rates in `templates/prices.json`, read on 2026-11-27. Interactive conversations are not estimated.
 - The compaction point is partly measured. Claude Code's docs give about 967K for a 1M window, 33K below it, and no number for a window you set yourself, such as 400K. claude-shield uses the same 33,000-token reserve for every window, measured on 2026-11-27 over automatic compactions made by Claude Code 2.1.270 to 2.1.332. A later Claude Code may move it.
 - The hooks only warn. Interactive Claude Code cannot clear its own context, so in a normal session claude-shield can only tell you to type `/compact` or `/clear`. Only headless runs start fresh sessions by themselves.
 - The rules are instructions. The model can still ignore them, and the same goes for the loop and context messages. Only the noisy-command guard and the tool-call budget of headless sessions refuse a call.
 - Cowork gets less. The Cowork plugin brings the rules, skills and agents, and none of the guards. See [docs/cowork.md](docs/cowork.md).
-- Unix only. macOS and Linux.
+- Unix only. macOS and Linux. On the Linux text console (`TERM=linux`), a run draws its progress with plain ASCII marks.
 
 ## Documentation
 

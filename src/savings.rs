@@ -380,6 +380,27 @@ fn joined(names: &[String]) -> String {
     format!("{} and {last}", rest.join(", "))
 }
 
+/// Tokens first, for an owner on a plan with no API key, then the dollars at API prices.
+fn tokens_then(tokens: i64, dollars: &str) -> String {
+    if tokens <= 0 {
+        return dollars.to_string();
+    }
+    let amount = token_amount(tokens);
+    format!("{amount} tokens, {dollars}")
+}
+
+/// The saving so far, for the row under a running session: "saved about 120k tokens, $0.42".
+/// None until there is one.
+pub fn so_far_text(estimate: &Estimate) -> Option<String> {
+    let saved = estimate.saved();
+    if saved < NO_SAVING {
+        return None;
+    }
+    let dollars = format!("${saved:.2}");
+    let amount = tokens_then(estimate.fresh.tokens, &dollars);
+    Some(format!("saved about {amount}"))
+}
+
 pub fn run_text(estimate: &Estimate) -> String {
     let saved = estimate.saved();
     let mut lines = Vec::new();
@@ -388,7 +409,9 @@ pub fn run_text(estimate: &Estimate) -> String {
     } else {
         let without = estimate.spent + saved;
         let percent = (saved / without * 100.0).round();
-        lines.push(format!("Saved about ${saved:.2} of ${without:.2} ({percent}%) on this run (estimate)."));
+        let dollars = format!("${saved:.2} of ${without:.2} ({percent}%)");
+        let amount = tokens_then(estimate.fresh.tokens, &dollars);
+        lines.push(format!("Saved about {amount} on this run (estimate)."));
     }
     let fresh = estimate.fresh;
     if fresh.tokens > 0 {
@@ -404,7 +427,9 @@ pub fn run_text(estimate: &Estimate) -> String {
         }
         Ok(cheaper) => {
             let families = joined(&cheaper.families);
-            lines.push(format!("- Cheaper models: ${:.2}, steps on {families} instead of {}.", cheaper.dollars, cheaper.baseline));
+            let dollars = cheaper.dollars;
+            let baseline = &cheaper.baseline;
+            lines.push(format!("- Cheaper models: ${dollars:.2}, steps on {families} instead of {baseline} (same tokens, at a lower price)."));
         }
     }
     lines.push("How it is counted: claude-shield savings --explain".to_string());
@@ -460,6 +485,9 @@ pub struct Totals {
     pub cheaper: f64,
     /// Runs whose cheaper-models estimate was skipped.
     pub not_estimated: usize,
+    /// Context tokens the fresh sessions kept from being re-read: what counts on a plan with
+    /// usage limits and no API key.
+    pub fresh_tokens: i64,
 }
 
 impl Totals {
@@ -487,6 +515,8 @@ pub fn totals_since(ledger: &str, since: i64) -> Totals {
         totals.runs += 1;
         totals.spent += number_of(&line, "spent");
         totals.fresh += number_of(&line, "fresh_sessions");
+        let fresh_tokens = line.get("fresh_tokens").and_then(Value::as_i64).unwrap_or(0);
+        totals.fresh_tokens = totals.fresh_tokens.saturating_add(fresh_tokens);
         let cheaper = line.get("cheaper_models").and_then(Value::as_f64);
         match cheaper {
             Some(dollars) => totals.cheaper += dollars,
@@ -538,7 +568,9 @@ pub fn summary_text(totals: &Totals, days: i64, rtk: Option<&str>) -> String {
         lines.push(format!("No saving in {period}, over {runs} (estimate)."));
     } else {
         let percent = (saved / without * 100.0).round();
-        lines.push(format!("Saved about {} of {} ({percent}%) in {period}, over {runs} (estimate).", money(saved), money(without)));
+        let dollars = format!("{} of {} ({percent}%)", money(saved), money(without));
+        let amount = tokens_then(totals.fresh_tokens, &dollars);
+        lines.push(format!("Saved about {amount} in {period}, over {runs} (estimate)."));
     }
     lines.push(table_row("", "Spent", "Without (estimate)", "Saved"));
     lines.push(table_row("Fresh sessions", "", "", &money(totals.fresh)));
@@ -614,6 +646,8 @@ pub fn explain_text() -> String {
         "- Fresh sessions: without claude-shield, one conversation would do the whole task. Each later".to_string(),
         "  session would also carry what the earlier ones added, up to where it compacts, and re-read".to_string(),
         "  it on every request to the model. Those tokens are priced as cache reads of its model.".to_string(),
+        "  This assumes you would never start over yourself: if you would have typed /clear between".to_string(),
+        "  steps, you saved less. Read it as the most it could be.".to_string(),
         "- Cheaper models: each step on another model than your own Claude Code model (the one you had".to_string(),
         "  before claude-shield) is priced at your model, less what it cost. A step that cost more".to_string(),
         "  counts against the saving.".to_string(),
@@ -649,7 +683,8 @@ pub fn doctor_line(totals: &Totals) -> Option<String> {
         return None;
     }
     let runs = runs_text(totals.runs);
-    let saved = money(totals.saved());
+    let dollars = money(totals.saved());
+    let saved = tokens_then(totals.fresh_tokens, &dollars);
     Some(format!("Savings: about {saved} in the last 7 days over {runs} (estimate). Details: claude-shield savings"))
 }
 
@@ -815,11 +850,20 @@ mod tests {
             fresh: FreshSessions { tokens: 1_400_000, dollars: 2.10 },
             cheaper: Ok(CheaperModels { dollars: 4.60, families: vec!["haiku".to_string(), "sonnet".to_string()], baseline: "opus".to_string() }),
         };
-        let expected = "Saved about $6.70 of $9.80 (68%) on this run (estimate).\n\
+        let expected = "Saved about 1.4M tokens, $6.70 of $9.80 (68%) on this run (estimate).\n\
                         - Fresh sessions: about 1.4M fewer tokens re-read, $2.10.\n\
-                        - Cheaper models: $4.60, steps on haiku and sonnet instead of opus.\n\
+                        - Cheaper models: $4.60, steps on haiku and sonnet instead of opus (same tokens, at a lower price).\n\
                         How it is counted: claude-shield savings --explain";
         assert_eq!(run_text(&estimate), expected);
+    }
+
+    #[test]
+    fn the_saving_so_far_gives_tokens_then_dollars() {
+        let fresh = FreshSessions { tokens: 120_000, dollars: 0.42 };
+        let estimate = Estimate { spent: 1.0, fresh, cheaper: Err("no baseline".to_string()) };
+        assert_eq!(so_far_text(&estimate), Some("saved about 120k tokens, $0.42".to_string()));
+        let none = Estimate { spent: 1.0, fresh: FreshSessions::default(), cheaper: Err("no baseline".to_string()) };
+        assert_eq!(so_far_text(&none), None);
     }
 
     #[test]
@@ -843,22 +887,22 @@ mod tests {
     fn the_ledger_is_summed_over_the_period() {
         let ledger = [
             r#"{"time": 100, "spent": 9.0, "fresh_sessions": 9.0, "cheaper_models": 9.0}"#,
-            r#"{"time": 2000, "spent": 2.0, "fresh_sessions": 1.5, "cheaper_models": 2.5}"#,
+            r#"{"time": 2000, "spent": 2.0, "fresh_sessions": 1.5, "fresh_tokens": 41600, "cheaper_models": 2.5}"#,
             "not json",
             r#"{"time": 3000, "spent": 1.0, "fresh_sessions": 0.5, "cheaper_models": null}"#,
         ]
         .join("\n");
         let totals = totals_since(&ledger, 1000);
-        let expected = Totals { runs: 2, spent: 3.0, fresh: 2.0, cheaper: 2.5, not_estimated: 1 };
+        let expected = Totals { runs: 2, spent: 3.0, fresh: 2.0, cheaper: 2.5, not_estimated: 1, fresh_tokens: 41_600 };
         assert_eq!(totals, expected);
     }
 
     #[test]
     fn the_summary_gives_the_answer_then_the_table() {
-        let totals = Totals { runs: 6, spent: 22.10, fresh: 18.20, cheaper: 23.10, not_estimated: 0 };
+        let totals = Totals { runs: 6, spent: 22.10, fresh: 18.20, cheaper: 23.10, not_estimated: 0, fresh_tokens: 1_400_000 };
         let text = summary_text(&totals, 7, None);
         let lines: Vec<&str> = text.lines().collect();
-        assert_eq!(lines[0], "Saved about $41.30 of $63.40 (65%) in the last 7 days, over 6 runs (estimate).");
+        assert_eq!(lines[0], "Saved about 1.4M tokens, $41.30 of $63.40 (65%) in the last 7 days, over 6 runs (estimate).");
         assert_eq!(lines[1], "                  Spent    Without (estimate)   Saved");
         assert_eq!(lines[2], "Fresh sessions                                  $18.20");
         assert_eq!(lines[4], "Total             $22.10   $63.40               $41.30");
@@ -872,9 +916,12 @@ mod tests {
     #[test]
     fn the_doctor_line_appears_once_a_run_finished() {
         assert_eq!(doctor_line(&Totals::default()), None);
-        let totals = Totals { runs: 1, spent: 1.0, fresh: 0.25, cheaper: 1.0, not_estimated: 0 };
+        let totals = Totals { runs: 1, spent: 1.0, fresh: 0.25, cheaper: 1.0, not_estimated: 0, fresh_tokens: 0 };
         let expected = "Savings: about $1.25 in the last 7 days over 1 run (estimate). Details: claude-shield savings";
         assert_eq!(doctor_line(&totals).as_deref(), Some(expected));
+        let with_tokens = Totals { fresh_tokens: 41_600, ..totals };
+        let expected = "Savings: about 42k tokens, $1.25 in the last 7 days over 1 run (estimate). Details: claude-shield savings";
+        assert_eq!(doctor_line(&with_tokens).as_deref(), Some(expected));
     }
 
     #[test]
@@ -902,7 +949,7 @@ mod tests {
     fn rtk_s_count_follows_the_estimates() {
         let rtk = rtk_text(319182, 7);
         assert_eq!(rtk, "rtk, its own count: 319k tokens of command output kept out of the context in the last 7 days.");
-        let totals = Totals { runs: 1, spent: 1.0, fresh: 0.25, cheaper: 1.0, not_estimated: 0 };
+        let totals = Totals { runs: 1, spent: 1.0, fresh: 0.25, cheaper: 1.0, not_estimated: 0, fresh_tokens: 0 };
         let text = summary_text(&totals, 7, Some(&rtk));
         let lines: Vec<&str> = text.lines().collect();
         let count = lines.len();
@@ -918,5 +965,6 @@ mod tests {
         assert!(text.contains("- Fresh sessions:"), "{text}");
         assert!(text.contains("- Cheaper models:"), "{text}");
         assert!(text.contains(&prices_date()), "{text}");
+        assert!(text.contains("/clear"), "{text}");
     }
 }

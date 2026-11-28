@@ -220,6 +220,12 @@ pub fn apply_key(settings: &mut Map<String, Value>, manifest: &mut Map<String, V
     if present && !force {
         return Ok(false);
     }
+    // Gone after claude-shield wrote it, or refused at install: the owner's choice, which only
+    // choosing a profile by name overrides.
+    let left_out_by_owner = !present && has_record(manifest, key);
+    if left_out_by_owner && !force {
+        return Ok(false);
+    }
     let same_value = settings.get(key).is_some_and(|current| json_value::eq(current, value));
     if present && same_value {
         return Ok(false);
@@ -237,6 +243,25 @@ pub fn apply_key(settings: &mut Map<String, Value>, manifest: &mut Map<String, V
     };
     record.insert("written".to_string(), value.clone());
     Ok(true)
+}
+
+/// Whether installed.json has a record for `key`: claude-shield wrote it once, or the owner
+/// refused it at install.
+pub fn has_record(manifest: &Map<String, Value>, key: &str) -> bool {
+    let Some(Value::Object(records)) = manifest.get("keys") else {
+        return false;
+    };
+    records.get(key).is_some_and(|record| !record.is_null())
+}
+
+/// Records that the owner refused `key`, so later installs and updates leave it out.
+pub fn refuse_key(manifest: &mut Map<String, Value>, key: &str) -> Result<()> {
+    let records = key_records(manifest)?;
+    let recorded = records.get(key).is_some_and(|record| !record.is_null());
+    if !recorded {
+        records.insert(key.to_string(), json!({"original_present": false, "original": null}));
+    }
+    Ok(())
 }
 
 /// Puts back the user's values for keys claude-shield set, unless the user changed them since.
@@ -369,5 +394,18 @@ mod tests {
             let settings = object(&case["settings"]);
             assert_eq!(text(&shield_events(&settings)), pretty_json(&case["result"]), "{}", case["name"]);
         }
+    }
+
+    #[test]
+    fn a_key_the_owner_removed_stays_out_until_a_profile_is_chosen() {
+        let mut settings = Map::new();
+        let mut manifest = object(&serde_json::json!({"keys": {"advisorModel": {"original_present": false, "original": null, "written": "opus"}}}));
+        let value = serde_json::json!("opus");
+        let changed = apply_key(&mut settings, &mut manifest, "advisorModel", &value, false).unwrap();
+        assert!(!changed);
+        assert!(settings.is_empty(), "{settings:?}");
+        let forced = apply_key(&mut settings, &mut manifest, "advisorModel", &value, true).unwrap();
+        assert!(forced);
+        assert_eq!(settings["advisorModel"], value);
     }
 }

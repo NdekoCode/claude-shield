@@ -42,7 +42,7 @@ With neither `--no-tools` nor `--with-tools`, the install asks about each tool o
 
 `claude-shield install` copies the running program to `~/.claude-shield/bin/claude-shield` and links `~/.local/bin/claude-shield` to it. It writes the skills `shield-plan`, `shield-handoff` and `shield-unstuck` and the agents `shield-scout` and `shield-builder` into `~/.claude`. Then it adds its hook entries to `~/.claude/settings.json`, after a backup in `~/.claude-shield/backups/`. The hooks are SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure and PreCompact, plus PreToolUse on Bash when the noise guard is on.
 
-The profile's model settings and the quiet settings are written only where you have no value yet. A first install on a terminal asks which profile to use, `pro20` or `max100`; with no terminal it takes `pro20`. A later install keeps the saved profile. An unknown profile name, or a `settings.json` that is not valid JSON, stops the install before anything changes.
+The profile's model settings and the quiet settings are written only where you have no value yet. A value you remove after an install stays removed when you install or update again. On a terminal, the install asks before it turns the profile's advisor on, since each advisor call is billed apart; a no is recorded in `installed.json`, so later installs leave the advisor off. With no terminal, or with `--profile`, it turns the advisor on without asking and says so in a warning, with `/advisor off` to turn it off. A first install on a terminal asks which profile to use, `pro20` or `max100`; with no terminal it takes `pro20`. A later install keeps the saved profile. An unknown profile name, or a `settings.json` that is not valid JSON, stops the install before anything changes.
 
 You can run it again at any time to repair an install. It removes its own hook entries before it adds them, so they never pile up. Most people never type it: `./install.sh` builds the program with cargo and runs `claude-shield install --source <checkout>` for you, passing your options along.
 
@@ -202,7 +202,7 @@ claude-shield profile [-h] [name]
 | --- | --- |
 | `name` | The profile to switch to. Without it, the command lists the profiles and marks the active one with `*`. |
 
-Switching saves the name as `profile` in `config.json` and writes the profile's settings (`model`, `advisorModel`, `effortLevel`) to `~/.claude/settings.json`, after a backup. Your earlier values are overwritten, and the first value replaced for each key is recorded, so `claude-shield uninstall` puts it back. New sessions use the new profile, and headless runs read its plan, build, review and quick models. An unknown name changes nothing. The profiles are described in [configuration.md](configuration.md#profile-and-profiles).
+Switching saves the name as `profile` in `config.json` and writes the profile's settings (`model`, `advisorModel`, `effortLevel`) to `~/.claude/settings.json`, after a backup. Your earlier values are overwritten, and the first value replaced for each key is recorded, so `claude-shield uninstall` puts it back. When the switch turns the advisor on, a warning says so, with `/advisor off` to turn it off. New sessions use the new profile, and headless runs read its plan, build, review and quick models. An unknown name changes nothing. The profiles are described in [configuration.md](configuration.md#profile-and-profiles).
 
 ## doctor
 
@@ -215,8 +215,8 @@ claude-shield doctor [-h]
 - Claude Code is found, with its version.
 - `config.json` and `settings.json` can be read, and the active profile exists.
 - The installed version matches this program, the hook entries are there and not registered twice, and the installed program, skills, agents and `~/.local/bin` link are in place.
-- The profile, the main model and the advisor. It warns when the advisor is off or ranks below the main model, and when a quiet setting differs from `quiet_settings`.
-- The companion tools, and whether rtk is connected to Claude Code.
+- The profile, the main model and the advisor. It warns when the advisor ranks below the main model, and when a quiet setting differs from `quiet_settings`. An advisor turned off is an OK line, with the command that turns it on.
+- The companion tools, and whether rtk is connected to Claude Code. It warns when nothing trims long command output: neither rtk nor the noisy-command guard.
 - Token leaks: more than 5 plugins on, tool search turned off, a session start above 50k tokens (read from your recent transcripts here), and any CLAUDE.md over the 200 lines Claude Code's docs advise.
 - The project: its stacks, its code map, a waiting handoff and the plan's progress. In a workspace, the number of repos.
 - Hook errors logged in `~/.claude-shield/logs/hook-errors.log`, and the savings of the last 7 days.

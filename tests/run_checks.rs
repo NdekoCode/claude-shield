@@ -630,7 +630,7 @@ mod savings_block_test {
         let total_at = stdout.find("Total:").unwrap_or_else(|| panic!("{stdout}"));
         let saved_at = stdout.find("Saved about $3.90 of $4.00 (98%) on this run (estimate).").unwrap_or_else(|| panic!("{stdout}"));
         assert!(total_at < saved_at, "{stdout}");
-        assert!(stdout.contains("- Cheaper models: $3.90, steps on haiku instead of opus."), "{stdout}");
+        assert!(stdout.contains("- Cheaper models: $3.90, steps on haiku instead of opus (same tokens, at a lower price)."), "{stdout}");
         assert!(stdout.contains("How it is counted: claude-shield savings --explain"), "{stdout}");
         let ledger = read(&case.sandbox.home.join(".claude-shield").join("savings.jsonl"));
         let lines: Vec<&str> = ledger.lines().collect();

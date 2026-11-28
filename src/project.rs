@@ -432,12 +432,25 @@ fn stacks_value(stacks: &[Stack]) -> Value {
     Value::Array(stacks.iter().map(Stack::to_value).collect())
 }
 
+/// Git reads `info/exclude` only from the common git folder, never from a linked worktree's own
+/// one, which names the common folder in its `commondir` file.
+fn common_git_dir(directory: &Path) -> Result<PathBuf> {
+    let pointer = directory.join("commondir");
+    if !system::is_file(&pointer) {
+        return Ok(directory.to_path_buf());
+    }
+    let content = system::read_text_strict(&pointer)?;
+    let target = directory.join(strings::strip(&content));
+    system::realpath(&target)
+}
+
 /// True when the file changed.
 fn add_git_exclude(root: &Path, pattern: &str) -> Result<bool> {
     let Some(directory) = git_dir(root)? else {
         return Ok(false);
     };
-    let exclude = directory.join("info").join("exclude");
+    let common = common_git_dir(&directory)?;
+    let exclude = common.join("info").join("exclude");
     if let Some(parent) = exclude.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -542,6 +555,8 @@ pub fn refresh_graph_with(root: &Path, config: &Value, force: bool, lock: Option
     let Some(executable) = system::which("graphify") else {
         return Ok("missing-tool".to_string());
     };
+    // Before the early returns: a graph kept as it is may have been built without this line.
+    add_git_exclude(root, "graphify-out/")?;
     let graph = graph_file(root);
     let has_graph = system::exists(&graph);
     let default_hours = Value::from(12);
@@ -558,7 +573,6 @@ pub fn refresh_graph_with(root: &Path, config: &Value, force: bool, lock: Option
     if lock_is_active {
         return Ok(job_status(has_graph));
     }
-    add_git_exclude(root, "graphify-out/")?;
     if uses_own_folder {
         ensure_project_dir(root)?;
     }
@@ -892,6 +906,34 @@ mod tests {
         assert!(!add_git_exclude(dir.path(), "graphify-out/").unwrap());
         let text = fs::read_to_string(dir.path().join(".git/info/exclude")).unwrap();
         assert_eq!(text, "# local\r\nold\ngraphify-out/\n");
+    }
+
+    fn git_stdout(repo: &Path, args: &[&str]) -> String {
+        let output = Command::new("git").arg("-C").arg(repo).args(args).output().unwrap();
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "git {args:?} failed: {stderr}");
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    #[test]
+    fn a_linked_worktree_ignores_the_graph_folder() {
+        let dir = TempDir::new();
+        let main = dir.path().join("main");
+        fs::create_dir_all(&main).unwrap();
+        git_stdout(&main, &["init", "-q"]);
+        git_stdout(&main, &["config", "user.email", "test@example.com"]);
+        git_stdout(&main, &["config", "user.name", "Test"]);
+        git_stdout(&main, &["config", "commit.gpgsign", "false"]);
+        git_stdout(&main, &["config", "core.hooksPath", "/dev/null"]);
+        git_stdout(&main, &["commit", "-q", "--allow-empty", "-m", "init"]);
+        let worktree = dir.path().join("w");
+        let worktree_text = worktree.to_str().unwrap();
+        git_stdout(&main, &["worktree", "add", "-q", "-b", "w", worktree_text]);
+        fs::create_dir_all(worktree.join("graphify-out")).unwrap();
+        fs::write(worktree.join("graphify-out/graph.json"), "{}").unwrap();
+        assert!(add_git_exclude(&worktree, "graphify-out/").unwrap());
+        let status = git_stdout(&worktree, &["status", "--porcelain"]);
+        assert!(!status.contains("graphify-out"), "{status}");
     }
 
     fn write_files(root: &Path, files: &[(&str, &str)]) {

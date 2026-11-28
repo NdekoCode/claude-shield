@@ -127,8 +127,20 @@ fn append_to_error_log(text: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Set by the run on a session whose questions the owner answers as they come.
+pub const LIVE_QUESTIONS_ENV: &str = "CLAUDE_SHIELD_LIVE_QUESTIONS";
+
 fn is_headless() -> bool {
     env::var("CLAUDE_SHIELD_ORCHESTRATED").is_ok_and(|value| value == "1")
+}
+
+fn session_rules() -> String {
+    let headless = is_headless();
+    let live = env::var(LIVE_QUESTIONS_ENV).is_ok_and(|value| value == "1");
+    if headless && live {
+        return rules::live_session_rules();
+    }
+    rules::session_rules(headless)
 }
 
 fn session_id(data: &Value) -> String {
@@ -472,7 +484,7 @@ fn workspace_context(cwd: &Path, config: &Value, auto_init: bool) -> Result<Proj
 fn on_session_start(data: &Value, config: &Value) -> Result<Output> {
     let source = json_value::field_text_or(data.get("source"), "startup");
     let cwd = event_cwd(data)?;
-    let mut parts = vec![rules::session_rules(is_headless())];
+    let mut parts = vec![session_rules()];
     let context = project_context(&cwd, config)?;
     let base = &context.base;
     parts.extend(context.text.clone().filter(|text| !text.is_empty()));

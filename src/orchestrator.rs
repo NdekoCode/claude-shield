@@ -7,26 +7,32 @@
 
 use std::collections::HashMap;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, IsTerminal, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::atomic::Ordering;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Map, Value};
 
 use crate::checks::{self, BuildChecks, CheckResult, TEST_TIMEOUT};
 use crate::cli::{spawn_tracked, CHILD_PID};
 use crate::config::active_profile;
+use crate::dialogue::{self, Question, Request as Asked};
 use crate::error::{Error, Result};
+use crate::hook::LIVE_QUESTIONS_ENV;
 use crate::jsonio::{inline_json, read_json_or, write_json_atomic};
 use crate::memory::{PlanStep, StepLevel};
-use crate::progress;
+use crate::progress::{self, RunQuestion};
 use crate::savings::{self, Estimate, ModelUsage, RunCall};
-use crate::stream::{self, Stream};
+use crate::stream::{self, Said, Stream, Tally};
 use crate::window;
-use crate::{assets, fail, hints, json_value, memory, numeric, paths, project, settings_file, strings, system, tools, transcript};
+use crate::{
+    assets, cli, fail, hints, json_value, keyboard, memory, numeric, paths, project, settings_file, strings, system, tools, transcript,
+};
 
 pub const EXIT_OK: i32 = 0;
 pub const EXIT_ERROR: i32 = 1;
@@ -130,6 +136,8 @@ const FINAL_REVIEW: &str = concat!(
     "The plan is in .claude-shield/PLAN.md if it exists. Report only real bugs, regressions and missing tests: ",
     "one line each with file:line, most severe first. If you find none, say so in one line. Do not edit files."
 );
+/// After the final review's prompt when the owner changed the plan before the build.
+const OWNER_CHANGES: &str = "\nThe owner asked for these changes to the plan, so they are part of the task:\n";
 const QUICK_SUFFIX: &str = concat!(
     "\n\nSmall task: do it directly, without a plan. Log reversible choices in .claude-shield/DECISIONS.md. ",
     "Answer in the claude-shield style."
@@ -138,6 +146,12 @@ const QUICK_SUFFIX: &str = concat!(
 const ARCHIVE_QUESTION_END: &str = "Type \"archive\" to archive it and start this task, or \"q\" to stop: ";
 const APPROVAL_QUESTION: &str = "Type \"go\" to build it, write changes to adjust the plan, or \"q\" to stop: ";
 const ATTENTION_QUESTION: &str = "Your answer (an idea number, a direction, or q to stop): ";
+/// The same three questions on the rail: what each asks, then how to answer it.
+const ARCHIVE_HINT: &str = "archive to archive it and go on, q to stop";
+const APPROVAL_TITLE: &str = "Build this plan?";
+const APPROVAL_HINT: &str = "go to build it, your changes to adjust it, q to stop";
+const ATTENTION_TITLE: &str = "What should the build do next?";
+const ATTENTION_HINT: &str = "an idea number, a direction, or q to stop";
 const WRAP_UP_NEXT: &str = concat!(
     "Next: type /code-review in Claude for a second look, then /ship when the branch is ready. ",
     "Run `claude-shield done` once it is merged, to archive the task memory."
@@ -408,6 +422,69 @@ struct Completed {
     stderr: String,
 }
 
+/// How a live session ended, and whether claude started at all: an older one refuses the live
+/// options before its `init` event.
+struct LiveRun {
+    completed: Completed,
+    started: bool,
+}
+
+/// What a live session's reader tells the main thread, the only one that talks to the owner.
+enum Heard {
+    Asked { id: String, questions: Vec<Question>, input: Value },
+    /// A line the owner typed while the session worked.
+    Typed(String),
+    Exited(io::Result<ExitStatus>),
+}
+
+/// A line for a live session's stdin, or its end.
+enum Input {
+    Line(String),
+    Close,
+}
+
+/// Where a live session's reader sends what it cannot settle itself.
+struct Owner {
+    input: Sender<Input>,
+    heard: Sender<Heard>,
+    /// Shared with the owner's typed lines: true until stdin closes. Held while a line or the
+    /// close is queued, so no typed line goes after the close, where Claude would never read it.
+    open: Arc<Mutex<bool>>,
+    result_seen: bool,
+    closed: bool,
+}
+
+/// A session's stream, and whether claude said it started.
+struct Followed {
+    stream: Stream,
+    started: bool,
+}
+
+/// What Claude reads when a question came without text.
+const NO_QUESTION: &str = "The question had no text, so nobody could answer it.";
+
+/// What Claude reads when the owner's input ended before an answer.
+const NO_ANSWER: &str = concat!(
+    "The owner did not answer. Decide yourself when the choice can be undone; otherwise list it ",
+    "under \"## Needs you\" in .claude-shield/HANDOFF.md and end your turn."
+);
+
+/// "1 build session", "3 build sessions".
+fn counted(count: usize, noun: &str) -> String {
+    if count == 1 {
+        return format!("1 {noun}");
+    }
+    format!("{count} {noun}s")
+}
+
+fn archive_title(still_open: usize) -> String {
+    let mut steps = "steps";
+    if still_open == 1 {
+        steps = "step";
+    }
+    format!("Archive the unfinished plan ({still_open} {steps} open) and start this task?")
+}
+
 /// An empty task is not trivial.
 fn is_trivial(task: &str) -> bool {
     let words = strings::split_whitespace(task);
@@ -639,22 +716,161 @@ fn feed(stdin: Option<ChildStdin>, text: String) -> JoinHandle<()> {
     })
 }
 
-/// Each event that says what the session does goes to the progress line while it runs.
-fn read_stream<R: Read + Send + 'static>(pipe: Option<R>, root: PathBuf) -> JoinHandle<io::Result<Stream>> {
+/// A live session's stdin: each line as it comes, closed at `Close` or once nothing can send any
+/// more. A broken pipe, from a child that exited, ends it.
+fn write_input(stdin: Option<ChildStdin>, inputs: Receiver<Input>) -> JoinHandle<()> {
     thread::spawn(move || {
-        let Some(pipe) = pipe else {
-            return Ok(Stream::default());
+        let Some(mut stdin) = stdin else {
+            return;
         };
-        let show = |event: &Map<String, Value>| {
-            if let Some(text) = stream::activity(event, &root) {
-                progress::activity(&text);
+        for input in inputs {
+            let Input::Line(line) = input else {
+                return;
+            };
+            let written = stdin.write_all(line.as_bytes()).and_then(|()| stdin.flush());
+            if written.is_err() {
+                return;
             }
-        };
-        stream::read(pipe, show)
+        }
     })
 }
 
-fn streamed(reader: JoinHandle<io::Result<Stream>>) -> Result<Stream> {
+/// Each event goes to the session's tally; what it settles and how the session stands go to the
+/// progress view while it runs. In a live session a permission request goes to `owner` instead.
+fn read_stream<R: Read + Send + 'static>(pipe: Option<R>, root: PathBuf, owner: Option<Owner>) -> JoinHandle<io::Result<Followed>> {
+    thread::spawn(move || {
+        let Some(pipe) = pipe else {
+            return Ok(Followed { stream: Stream::default(), started: false });
+        };
+        let mut tally = Tally::default();
+        let mut started = false;
+        let mut owner = owner;
+        let show = |event: &Map<String, Value>| {
+            if let Some(owner) = owner.as_mut() {
+                if let Some(request) = dialogue::request_of(event) {
+                    let refused = owner.answer(request);
+                    progress::follow(&tally, refused.into_iter().collect());
+                    return;
+                }
+            }
+            started = started || is_init(event);
+            let said = tally.take(event, &root, Instant::now());
+            progress::follow(&tally, said);
+            if let Some(owner) = owner.as_mut() {
+                owner.close_when_done(event, &tally);
+            }
+        };
+        let read = stream::read(pipe, show);
+        let mut rest = tally.finish();
+        let answered = read.as_ref().is_ok_and(answered);
+        if !answered {
+            rest.extend(tally.last_words());
+        }
+        progress::follow(&tally, rest);
+        let stream = read?;
+        Ok(Followed { stream, started })
+    })
+}
+
+fn is_init(event: &Map<String, Value>) -> bool {
+    let kind = event.get("type").and_then(Value::as_str);
+    let subtype = event.get("subtype").and_then(Value::as_str);
+    kind == Some("system") && subtype == Some("init")
+}
+
+impl Owner {
+    fn new(input: Sender<Input>, heard: Sender<Heard>, open: Arc<Mutex<bool>>) -> Owner {
+        Owner { input, heard, open, result_seen: false, closed: false }
+    }
+
+    /// Every request gets its answer at once, except a question, which waits for the owner. A
+    /// refused tool comes back as a line for the owner, in the order the session asked.
+    fn answer(&self, request: Asked) -> Option<Said> {
+        match request {
+            Asked::Ask { id, questions, input } => {
+                if questions.is_empty() {
+                    self.send(dialogue::denied(&id, NO_QUESTION));
+                    return None;
+                }
+                let _ = self.heard.send(Heard::Asked { id, questions, input });
+                None
+            }
+            Asked::Tool { id, name } => {
+                let refusal = dialogue::refusal(&name);
+                self.send(dialogue::denied(&id, &refusal));
+                Some(Said::Refused { tool: name })
+            }
+            Asked::Other { id } => {
+                self.send(dialogue::unhandled(&id));
+                None
+            }
+        }
+    }
+
+    /// Claude waits for more input after a result, so stdin closes once a result came and no
+    /// background agent runs: one that ends after the result closes it too, and Claude's
+    /// follow-up turn then runs as in `-p`, whose stdin is closed from the start (unchecked with
+    /// stream-json input). After an error result stdin closes whatever still runs.
+    fn close_when_done(&mut self, event: &Map<String, Value>, tally: &Tally) {
+        if self.closed {
+            return;
+        }
+        let kind = event.get("type").and_then(Value::as_str);
+        let is_result = kind == Some("result");
+        self.result_seen = self.result_seen || is_result;
+        let reported_error = event.get("is_error") == Some(&Value::Bool(true));
+        let failed = is_result && reported_error;
+        let waits = tally.waits_for_background();
+        let done = self.result_seen && !waits;
+        if failed || done {
+            let mut open = lock_open(&self.open);
+            let _ = self.input.send(Input::Close);
+            *open = false;
+            self.closed = true;
+        }
+    }
+
+    fn send(&self, line: String) {
+        let _ = self.input.send(Input::Line(line));
+    }
+}
+
+fn lock_open(open: &Mutex<bool>) -> MutexGuard<'_, bool> {
+    open.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// A line the owner typed goes to Claude as a user message, which Claude reads after its running
+/// tools. False when stdin had already closed.
+fn send_typed(input: &Sender<Input>, open: &Mutex<bool>, line: &str) -> bool {
+    let open = lock_open(open);
+    if !*open {
+        return false;
+    }
+    let message = dialogue::user_message(line);
+    input.send(Input::Line(message)).is_ok()
+}
+
+/// A result that is not an error says Claude's last words itself; an error or no result at all
+/// does not.
+fn answered(stream: &Stream) -> bool {
+    let Some(result) = &stream.result else {
+        return false;
+    };
+    let is_error = result.get("is_error") == Some(&Value::Bool(true));
+    !is_error
+}
+
+/// What the session wrote, the count Claude Code shows next to its timer.
+fn written_tokens(models: &[ModelUsage]) -> u64 {
+    let mut written: u64 = 0;
+    for usage in models {
+        let output = u64::try_from(usage.output).unwrap_or(0);
+        written = written.saturating_add(output);
+    }
+    written
+}
+
+fn streamed(reader: JoinHandle<io::Result<Followed>>) -> Result<Followed> {
     let Ok(read) = reader.join() else {
         fail!("the claude output reader panicked");
     };
@@ -684,15 +900,169 @@ fn run_child(program: &Path, args: &[String], cwd: &Path, stdin_text: &str) -> R
         }
     };
     let writer = feed(child.stdin.take(), stdin_text.to_string());
-    let stdout = read_stream(child.stdout.take(), cwd.to_path_buf());
+    let stdout = read_stream(child.stdout.take(), cwd.to_path_buf(), None);
     let stderr = drain(child.stderr.take());
     let waited = child.wait();
     CHILD_PID.store(0, Ordering::SeqCst);
     let status = waited?;
     let _ = writer.join();
-    let stream = streamed(stdout)?;
+    let stream = streamed(stdout)?.stream;
     let stderr = decoded(stderr)?;
     Ok(Completed { status, result: stream.result, stdout: stream.other, stderr })
+}
+
+/// A session run the SDK's way: the prompt goes on stdin, and a question Claude asks goes to
+/// `answer` while the session waits, then on in the same session. Only this thread talks to the
+/// owner; the reader never waits for an answer, so the session's output keeps flowing.
+fn run_live(
+    program: &Path,
+    args: &[String],
+    cwd: &Path,
+    prompt: &str,
+    answer: &mut dyn FnMut(&Question, &str) -> Option<String>,
+) -> Result<LiveRun> {
+    let mut command = Command::new(program);
+    command.args(args).current_dir(cwd).env(ORCHESTRATED_ENV, "1").env(LIVE_QUESTIONS_ENV, "1");
+    command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let mut child = match spawn_tracked(&mut command) {
+        Ok(child) => child,
+        Err(error) => {
+            let program_text = program.to_string_lossy();
+            return Err(tools::start_error(&error, &program_text));
+        }
+    };
+    let (input, inputs) = mpsc::channel();
+    let (heard_by_waiter, heard) = mpsc::channel();
+    let writer = write_input(child.stdin.take(), inputs);
+    let _ = input.send(Input::Line(dialogue::initialize()));
+    let _ = input.send(Input::Line(dialogue::user_message(prompt)));
+    let open = Arc::new(Mutex::new(true));
+    let owner = Owner::new(input.clone(), heard_by_waiter.clone(), Arc::clone(&open));
+    let listener = typing_line(heard_by_waiter.clone());
+    let stdout = read_stream(child.stdout.take(), cwd.to_path_buf(), Some(owner));
+    let stderr = drain(child.stderr.take());
+    let waiter = thread::spawn(move || {
+        let waited = child.wait();
+        CHILD_PID.store(0, Ordering::SeqCst);
+        let _ = heard_by_waiter.send(Heard::Exited(waited));
+    });
+    let owner_side = OwnerSide { input: &input, open: &open, listener: listener.as_ref() };
+    let waited = owner_turns(&heard, &owner_side, answer);
+    if listener.is_some() {
+        progress::typing(false);
+    }
+    drop(listener);
+    drop(input);
+    let _ = waiter.join();
+    let followed = streamed(stdout)?;
+    let _ = writer.join();
+    let stderr = decoded(stderr)?;
+    let Some(waited) = waited else {
+        fail!("the thread that waits for claude stopped before the session ended");
+    };
+    let status = waited?;
+    let stream = followed.stream;
+    let completed = Completed { status, result: stream.result, stdout: stream.other, stderr };
+    Ok(LiveRun { completed, started: followed.started })
+}
+
+/// The typing line under the live area while the session works, when the owner is at a terminal
+/// and the rail is open. Each line the owner sends comes back to `owner_turns` as `Heard::Typed`.
+fn typing_line(heard: Sender<Heard>) -> Option<keyboard::Listener> {
+    if !progress::is_open() {
+        return None;
+    }
+    let sent = move |line: String| {
+        let _ = heard.send(Heard::Typed(line));
+    };
+    let listener = keyboard::Listener::start(progress::typed, sent)?;
+    progress::typing(true);
+    Some(listener)
+}
+
+/// What the owner's side of a live session talks to: the session's stdin, whether it is still
+/// open, and the typing line, which steps aside while a question waits.
+struct OwnerSide<'a> {
+    input: &'a Sender<Input>,
+    open: &'a Mutex<bool>,
+    listener: Option<&'a keyboard::Listener>,
+}
+
+/// Answers the session's questions and passes on the owner's typed lines until it exits. None
+/// when the thread that waits for it died.
+fn owner_turns(
+    heard: &Receiver<Heard>,
+    side: &OwnerSide,
+    answer: &mut dyn FnMut(&Question, &str) -> Option<String>,
+) -> Option<io::Result<ExitStatus>> {
+    for message in heard {
+        match message {
+            Heard::Asked { id, questions, input: asked } => {
+                if let Some(listener) = side.listener {
+                    listener.pause();
+                }
+                let reply = owner_reply(&id, &questions, &asked, answer);
+                if let Some(listener) = side.listener {
+                    listener.resume();
+                }
+                let _ = side.input.send(Input::Line(reply));
+            }
+            Heard::Typed(line) => {
+                let sent = send_typed(side.input, side.open, &line);
+                progress::typed_line(&line, sent);
+            }
+            Heard::Exited(waited) => return Some(waited),
+        }
+    }
+    None
+}
+
+/// Claude did nothing: no `init` event, and an exit that is no success.
+fn refused_live(run: &LiveRun) -> bool {
+    let failed = !run.completed.status.success();
+    !run.started && failed
+}
+
+/// One answer per question, keyed by its text; a question left without an answer denies them all.
+fn owner_reply(
+    id: &str,
+    questions: &[Question],
+    asked: &Value,
+    answer: &mut dyn FnMut(&Question, &str) -> Option<String>,
+) -> String {
+    let total = questions.len();
+    let mut answers = Vec::new();
+    for (index, question) in questions.iter().enumerate() {
+        let mut place = String::new();
+        if total > 1 {
+            place = format!("{} of {total}", index + 1);
+        }
+        let Some(text) = answer(question, &place) else {
+            return dialogue::denied(id, NO_ANSWER);
+        };
+        answers.push((question.text.clone(), text));
+    }
+    dialogue::allowed(id, asked, &answers)
+}
+
+/// The owner's answer on the terminal; an empty line asks again. None at the end of the input.
+fn owner_answer(question: &Question, place: &str) -> Option<String> {
+    let mut prompt = progress::ask_owner(question, place);
+    let answer = loop {
+        let Some(typed) = cli::answer(&prompt) else {
+            break None;
+        };
+        let answer = dialogue::answer_of(question, &typed);
+        if answer.is_some() {
+            break answer;
+        }
+        prompt = progress::answer_prompt();
+    };
+    progress::resume();
+    if let Some(text) = &answer {
+        progress::step(&format!("Answered: {text}"));
+    }
+    answer
 }
 
 fn failure_text(completed: &Completed) -> String {
@@ -1055,11 +1425,17 @@ pub struct Orchestrator {
     /// Names the run log.
     started: String,
     /// None at the end of the input.
-    ask: fn(&str) -> Option<String>,
+    ask: fn(&RunQuestion) -> Option<String>,
     epic_task: Option<String>,
     task_end: TaskEnd,
     /// Decided after planning (run) or at the start of go; resume never knows the plan's size.
     small_plan: bool,
+    /// `--yes`: nobody answers, so sessions keep their questions for the handoff.
+    assume_yes: bool,
+    /// This claude refused the live options once: later sessions run as `-p`.
+    old_claude: bool,
+    /// What the owner wrote to change the plan, for the final review.
+    plan_changes: Vec<String>,
 }
 
 impl Orchestrator {
@@ -1080,10 +1456,13 @@ impl Orchestrator {
             session_replies,
             claude,
             started,
-            ask: crate::cli::ask,
+            ask: crate::cli::ask_run,
             epic_task: None,
             task_end: TaskEnd::Open,
             small_plan: false,
+            assume_yes: false,
+            old_claude: false,
+            plan_changes: Vec::new(),
         }
     }
 
@@ -1148,15 +1527,20 @@ impl Orchestrator {
         Ok(inline_json(&Value::Object(holder)))
     }
 
-    fn claude_arguments(&self, request: &Request, mode: &Value, settings: String) -> Result<Vec<String>> {
+    /// A live session gets its prompt on stdin, so none follows `-p`.
+    fn claude_arguments(&self, request: &Request, mode: &Value, settings: String, live: bool) -> Result<Vec<String>> {
         let model = argument_text(&request.model, STEP_MODEL)?;
         let mode_text = argument_text(mode, "\"run\".\"permission_mode\" in config.json")?;
         let user_settings = user_settings();
         let variable = |name: &str| session_variable(&user_settings, name);
         let session_model = model_for_mode(&model, &mode_text, variable);
-        let mut args = vec![
-            "-p".to_string(),
-            request.prompt.clone(),
+        let mut args = vec!["-p".to_string()];
+        if live {
+            args.extend(dialogue::ARGUMENTS.map(String::from));
+        } else {
+            args.push(request.prompt.clone());
+        }
+        args.extend([
             "--model".to_string(),
             session_model,
             "--effort".to_string(),
@@ -1171,7 +1555,7 @@ impl Orchestrator {
             "--exclude-dynamic-system-prompt-sections".to_string(),
             "--settings".to_string(),
             settings,
-        ];
+        ]);
         if let Some(session_id) = &request.resume {
             args.push("--resume".to_string());
             args.push(session_id.clone());
@@ -1193,6 +1577,37 @@ impl Orchestrator {
         Ok(configured.clone())
     }
 
+    /// The owner answers a session's questions as they come only on the rail, when the run asks
+    /// the owner anyway (no `--yes`), the session reads no piped input, and this claude has not
+    /// refused the live options.
+    fn live_questions(&self, request: &Request) -> bool {
+        let on_rail = progress::is_open();
+        let owner_there = io::stdin().is_terminal();
+        let owner_answers = owner_there && !self.assume_yes;
+        let input_free = request.stdin_text.is_empty();
+        let claude_can = !self.old_claude;
+        on_rail && owner_answers && input_free && claude_can
+    }
+
+    /// A claude that refuses the live options exits before its `init` event; it runs again as
+    /// `-p`, and so does every later session of the run.
+    fn run_session(&mut self, claude: &Path, request: &Request, mode: &Value, settings: String) -> Result<Completed> {
+        let live = self.live_questions(request);
+        if !live {
+            let args = self.claude_arguments(request, mode, settings, false)?;
+            return run_child(claude, &args, &self.root, &request.stdin_text);
+        }
+        let args = self.claude_arguments(request, mode, settings.clone(), true)?;
+        let mut answer = owner_answer;
+        let run = run_live(claude, &args, &self.root, &request.prompt, &mut answer)?;
+        if !refused_live(&run) {
+            return Ok(run.completed);
+        }
+        self.old_claude = true;
+        let args = self.claude_arguments(request, mode, settings, false)?;
+        run_child(claude, &args, &self.root, &request.stdin_text)
+    }
+
     fn call(&mut self, request: Request) -> Result<Call> {
         let Some(claude) = self.claude.clone() else {
             fail!("{}", hints::claude_missing());
@@ -1202,10 +1617,10 @@ impl Orchestrator {
         let model_text = json_value::text_of(&request.model);
         let effort_text = json_value::text_of(&request.effort);
         let label = format!("{}: {model_text}, effort {effort_text}", request.phase);
+        self.show_position();
         let wait = progress::session(&label);
-        let args = self.claude_arguments(&request, &mode, settings)?;
         // On an error, the drop of `wait` erases its frame before the error is printed.
-        let mut completed = run_child(&claude, &args, &self.root, &request.stdin_text)?;
+        let mut completed = self.run_session(&claude, &request, &mode, settings)?;
         let Some(data) = completed.result.take() else {
             wait.done(false);
             let text = failure_text(&completed);
@@ -1226,14 +1641,15 @@ impl Orchestrator {
         };
         let reported_error = data.get("is_error") == Some(&Value::Bool(true));
         let failed = reported_error || !completed.status.success();
-        wait.done(!failed);
+        let reported_models = ModelUsage::of_result(&data);
+        let models = self.own_models(&request, &reported_models);
+        let written = written_tokens(&models);
+        wait.finish(!failed, written);
         let text = json_value::field_text_or(data.get("result"), "");
         let session_id = json_value::field_text_or(data.get("session_id"), "");
         let reported = Spend::of_result(&data);
         let spend = self.own_spend(&request, reported);
         self.session_spend.insert(session_id.clone(), reported);
-        let reported_models = ModelUsage::of_result(&data);
-        let models = self.own_models(&request, &reported_models);
         self.session_models.insert(session_id.clone(), reported_models);
         if let Some(warning) = model_switch_warning(&request.phase, &model_text, &models) {
             progress::warn(&warning);
@@ -1262,6 +1678,33 @@ impl Orchestrator {
         };
         self.calls.push(result.clone());
         Ok(result)
+    }
+
+    /// Where the run stands, for the row under the next session's live view; only on the rail,
+    /// where it shows. A part that cannot be read is left out.
+    fn show_position(&self) {
+        if !progress::is_open() {
+            return;
+        }
+        let mut parts = Vec::new();
+        if let Some(task) = &self.epic_task {
+            parts.push(task.clone());
+        }
+        if let Ok((ticked, still_open)) = memory::plan_steps(&self.root) {
+            let total = ticked + still_open;
+            if total > 0 {
+                parts.push(format!("{ticked} of {total} steps done"));
+            }
+        }
+        if let Some(saved) = self.saved_so_far() {
+            parts.push(saved);
+        }
+        progress::position(&parts);
+    }
+
+    fn saved_so_far(&self) -> Option<String> {
+        let estimate = self.estimate().ok()?;
+        savings::so_far_text(&estimate)
     }
 
     /// The reported spend, less what the resumed session had already reported: on `--resume`,
@@ -1321,9 +1764,11 @@ impl Orchestrator {
         let handoff_exists = system::exists(&memory::file(&self.root, memory::HANDOFF));
         let unfinished = still_open > 0 || handoff_exists;
         if unfinished && !assume_yes {
-            let question = format!(
+            let plain = format!(
                 "An unfinished plan is in .claude-shield/PLAN.md ({still_open} steps open). {ARCHIVE_QUESTION_END}"
             );
+            let title = archive_title(still_open);
+            let question = RunQuestion { title: &title, hint: ARCHIVE_HINT, plain: &plain };
             let answer = (self.ask)(&question);
             let wants_archive = is_archive_answer(answer.as_deref());
             if !wants_archive {
@@ -1340,6 +1785,7 @@ impl Orchestrator {
     }
 
     pub fn run(&mut self, task: &str, yes: bool, always_plan: bool) -> Result<i32> {
+        self.assume_yes = yes;
         self.check_settings()?;
         if !self.prepare_new_task(yes)? {
             return Ok(EXIT_STOPPED);
@@ -1409,12 +1855,15 @@ impl Orchestrator {
         self.call(request)
     }
 
-    fn show_plan(&self, plan_call: &Call) -> Result<()> {
+    /// The plan review is shown with the first version only: after the owner's changes it
+    /// reviewed a plan that is gone.
+    fn show_plan(&self, plan_call: &Call, with_review: bool) -> Result<()> {
         self.say("");
         let summary = strings::strip(&plan_call.text);
         self.say(text_or(summary, "(no summary returned)"));
         let plan_text = memory::read(&self.root, memory::PLAN)?;
-        if let Some(review_at) = plan_text.find("## Review") {
+        let review_at = plan_text.find("## Review").filter(|_| with_review);
+        if let Some(review_at) = review_at {
             self.say("");
             self.say(strings::strip(&plan_text[review_at..]));
         }
@@ -1425,12 +1874,14 @@ impl Orchestrator {
 
     fn approve(&mut self, plan_call: Call, assume_yes: bool) -> Result<bool> {
         let mut current = plan_call;
+        let mut updated = false;
         loop {
-            self.show_plan(&current)?;
+            self.show_plan(&current, !updated)?;
             if assume_yes {
                 return Ok(true);
             }
-            let Some(answer) = (self.ask)(APPROVAL_QUESTION) else {
+            let question = RunQuestion { title: APPROVAL_TITLE, hint: APPROVAL_HINT, plain: APPROVAL_QUESTION };
+            let Some(answer) = (self.ask)(&question) else {
                 return Ok(false);
             };
             let feedback = strings::strip(&answer);
@@ -1442,6 +1893,7 @@ impl Orchestrator {
             if stops {
                 return Ok(false);
             }
+            self.plan_changes.push(feedback.to_string());
             let prompt = fill(PLAN_FEEDBACK, "{feedback}", feedback);
             let model = self.model_setting("plan_model")?;
             let effort = self.model_setting("plan_effort")?;
@@ -1457,6 +1909,7 @@ impl Orchestrator {
                 return Ok(false);
             }
             current = revised;
+            updated = true;
         }
     }
 
@@ -1579,6 +2032,8 @@ impl Orchestrator {
                 return self.wrap_up(task, &checks, repairs);
             }
             if handoff_is_new {
+                // Its last words are held back as the answer, which a handoff never shows.
+                progress::message(&last.text);
                 self.say(&format!("Session {number} handed off. Starting a fresh session from the handoff."));
                 prompt = ROTATE_PROMPT.to_string();
                 continue;
@@ -1616,7 +2071,8 @@ impl Orchestrator {
         self.say("");
         self.say("The build needs you:");
         self.say(section);
-        let answer = (self.ask)(ATTENTION_QUESTION)?;
+        let question = RunQuestion { title: ATTENTION_TITLE, hint: ATTENTION_HINT, plain: ATTENTION_QUESTION };
+        let answer = (self.ask)(&question)?;
         let stripped = strings::strip(&answer);
         let lowered = stripped.to_lowercase();
         if QUIT_WORDS.contains(&lowered.as_str()) {
@@ -1697,14 +2153,16 @@ impl Orchestrator {
     fn build_result(&self, lead: &str, checks: &[CheckResult], repairs: usize) -> String {
         let build_calls = self.calls.iter().filter(|call| call.phase.starts_with("build"));
         let build_sessions = build_calls.count();
-        let mut done = format!("{lead} in {build_sessions} build sessions");
+        let sessions = counted(build_sessions, "build session");
+        let mut done = format!("{lead} in {sessions}");
         let tests_fail = any_failed(checks);
         if tests_fail {
             done.push_str(", but tests fail");
         }
         let repairs_failed = tests_fail && repairs > 0;
         if repairs_failed {
-            done.push_str(&format!(" after {repairs} repair sessions"));
+            let repair_sessions = counted(repairs, "repair session");
+            done.push_str(&format!(" after {repair_sessions}"));
         }
         done
     }
@@ -1797,7 +2255,11 @@ impl Orchestrator {
         let Some(changes) = self.gather_changes()? else {
             return Ok(None);
         };
-        let prompt = fill(FINAL_REVIEW, "{task}", task);
+        let mut prompt = fill(FINAL_REVIEW, "{task}", task);
+        if !self.plan_changes.is_empty() {
+            let changes = self.plan_changes.join("\n- ");
+            prompt.push_str(&format!("{OWNER_CHANGES}- {changes}"));
+        }
         let mut request = Request::new("final review", prompt, model, Value::from(REVIEW_EFFORT));
         request.permission_mode = Some("plan".to_string());
         request.stdin_text = review_input(checks, changes);
@@ -2174,6 +2636,15 @@ mod tests {
     }
 
     #[test]
+    fn only_a_result_that_is_no_error_says_the_last_words() {
+        let ok = Stream { result: Some(result_of(r#"{"is_error": false, "result": "Done."}"#)), other: String::new() };
+        assert!(answered(&ok));
+        let failed = Stream { result: Some(result_of(r#"{"is_error": true, "result": "API Error"}"#)), other: String::new() };
+        assert!(!answered(&failed));
+        assert!(!answered(&Stream::default()));
+    }
+
+    #[test]
     fn a_resumed_call_subtracts_each_model_and_keeps_a_new_one_whole() {
         let first = result_of(r#"{"modelUsage": {"a": {"inputTokens": 10, "cacheReadInputTokens": 100, "costUSD": 1.0}}}"#);
         let second = result_of(r#"{"modelUsage": {"a": {"inputTokens": 15, "cacheReadInputTokens": 130, "costUSD": 1.5, "contextWindow": 200}, "b": {"inputTokens": 7}}}"#);
@@ -2197,5 +2668,206 @@ mod tests {
         let spend = Spend::of_result(&result_of(both));
         assert_eq!((spend.new_tokens, spend.cache_reads), (10, 30));
         assert_eq!(spend_text(&spend), "10 new, 30 cache reads, $0.00");
+    }
+
+    /// A claude that logs each line it reads, asks a question, asks for a refused tool, sends an
+    /// unknown request, then a result, and logs whether its stdin closed after it.
+    const ASKING_CLAUDE: &str = r#"#!/bin/sh
+log="$1"
+shift
+read -r line; printf '%s\n' "$line" >> "$log"
+read -r line; printf '%s\n' "$line" >> "$log"
+echo '{"type":"system","subtype":"init","session_id":"s","tools":["AskUserQuestion"]}'
+echo '{"type":"control_request","request_id":"r-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which color?","header":"Color","options":[{"label":"red"},{"label":"blue"}],"multiSelect":false}]}}}'
+read -r line; printf '%s\n' "$line" >> "$log"
+echo '{"type":"control_request","request_id":"r-2","request":{"subtype":"can_use_tool","tool_name":"Bash","input":{"command":"git push"}}}'
+read -r line; printf '%s\n' "$line" >> "$log"
+echo '{"type":"control_request","request_id":"r-3","request":{"subtype":"mcp_message"}}'
+read -r line; printf '%s\n' "$line" >> "$log"
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Blue it is.","session_id":"s"}'
+if read -r line; then printf 'open: %s\n' "$line" >> "$log"; fi
+echo closed >> "$log"
+"#;
+
+    fn fake_claude(dir: &Path, text: &str) -> PathBuf {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("claude");
+        fs::write(&path, text).unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+
+    /// Runs `run_live` on its own thread, so a stdin left open fails the test instead of hanging it.
+    fn live_run(program: PathBuf, args: Vec<String>, cwd: PathBuf, typed: &'static str) -> (LiveRun, Vec<Question>) {
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let mut asked = Vec::new();
+            let mut answer = |question: &Question, place: &str| {
+                assert_eq!(place, "");
+                asked.push(question.clone());
+                dialogue::answer_of(question, typed)
+            };
+            let run = run_live(&program, &args, &cwd, "fix the toggle", &mut answer).unwrap();
+            let _ = sender.send((run, asked));
+        });
+        receiver.recv_timeout(Duration::from_secs(30)).expect("the live session never ended")
+    }
+
+    fn logged(path: &Path) -> Vec<Value> {
+        let text = fs::read_to_string(path).unwrap();
+        let mut lines = Vec::new();
+        for line in text.lines() {
+            let parsed = serde_json::from_str(line).unwrap_or_else(|_| Value::from(line));
+            lines.push(parsed);
+        }
+        lines
+    }
+
+    #[test]
+    fn a_live_session_gets_its_prompt_and_its_answers_on_stdin() {
+        let dir = TempDir::new();
+        let claude = fake_claude(dir.path(), ASKING_CLAUDE);
+        let log = dir.path().join("stdin.log");
+        let args = vec![log.to_string_lossy().to_string()];
+        let (run, asked) = live_run(claude, args, dir.path().to_path_buf(), "2");
+        assert!(run.started);
+        assert!(run.completed.status.success());
+        let result = run.completed.result.unwrap();
+        assert_eq!(result["result"], "Blue it is.");
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0].header, "Color");
+        let lines = logged(&log);
+        assert_eq!(lines.len(), 6, "{lines:?}");
+        assert_eq!(lines[0]["request"]["subtype"], "initialize");
+        assert_eq!(lines[1]["message"]["content"][0]["text"], "fix the toggle");
+        let allowed = &lines[2]["response"];
+        assert_eq!(allowed["request_id"], "r-1");
+        assert_eq!(allowed["response"]["behavior"], "allow");
+        assert_eq!(allowed["response"]["updatedInput"]["answers"]["Which color?"], "blue");
+        let denied = &lines[3]["response"];
+        assert_eq!(denied["request_id"], "r-2");
+        assert_eq!(denied["response"]["behavior"], "deny");
+        assert_eq!(lines[4]["response"]["subtype"], "error");
+        assert_eq!(lines[4]["response"]["request_id"], "r-3");
+        assert_eq!(lines[5], "closed");
+    }
+
+    #[test]
+    fn a_question_left_unanswered_is_denied() {
+        let dir = TempDir::new();
+        let claude = fake_claude(dir.path(), ASKING_CLAUDE);
+        let log = dir.path().join("stdin.log");
+        let args = vec![log.to_string_lossy().to_string()];
+        let (_, asked) = live_run(claude, args, dir.path().to_path_buf(), "   ");
+        assert_eq!(asked.len(), 1);
+        let lines = logged(&log);
+        let decision = &lines[2]["response"]["response"];
+        assert_eq!(decision["behavior"], "deny");
+        assert_eq!(decision["message"], NO_ANSWER);
+    }
+
+    #[test]
+    fn a_claude_that_refuses_the_live_options_is_told_apart() {
+        let dir = TempDir::new();
+        let text = "#!/bin/sh\necho \"error: unknown option '--input-format'\" >&2\nexit 1\n";
+        let claude = fake_claude(dir.path(), text);
+        let (run, asked) = live_run(claude, Vec::new(), dir.path().to_path_buf(), "1");
+        assert!(asked.is_empty());
+        assert!(refused_live(&run));
+        assert!(run.completed.stderr.contains("unknown option"));
+        let started = "#!/bin/sh\necho '{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"s\"}'\nexit 1\n";
+        let claude = fake_claude(dir.path(), started);
+        let (run, _) = live_run(claude, Vec::new(), dir.path().to_path_buf(), "1");
+        assert!(!refused_live(&run));
+    }
+
+    fn event_of(text: &str) -> Map<String, Value> {
+        serde_json::from_str(text).unwrap()
+    }
+
+    /// A tally with a background agent at work.
+    fn waiting_tally(root: &Path, now: Instant) -> Tally {
+        let mut tally = Tally::default();
+        let call = r#"{"type":"assistant","parent_tool_use_id":null,"message":{"id":"m","content":[{"type":"tool_use","id":"a2","name":"Agent","input":{"description":"check","subagent_type":"general-purpose","prompt":"Read.","run_in_background":true}}]}}"#;
+        let started = r#"{"type":"system","subtype":"task_started","task_id":"k-a2","tool_use_id":"a2","description":"check","task_type":"local_agent"}"#;
+        let returned = r#"{"type":"user","parent_tool_use_id":null,"message":{"content":[{"type":"tool_result","tool_use_id":"a2","content":"Async agent launched"}]}}"#;
+        for text in [call, started, returned] {
+            tally.take(&event_of(text), root, now);
+        }
+        assert!(tally.waits_for_background());
+        tally
+    }
+
+    const SUCCESS: &str = r#"{"type":"result","subtype":"success","is_error":false}"#;
+
+    #[test]
+    fn stdin_closes_once_a_result_came_and_no_background_agent_runs() {
+        let (input, inputs) = mpsc::channel();
+        let (heard, _heard) = mpsc::channel();
+        let mut owner = Owner::new(input, heard, Arc::new(Mutex::new(true)));
+        let root = Path::new("/work");
+        let now = Instant::now();
+        let mut tally = waiting_tally(root, now);
+        let shell = event_of(r#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"k-b","task_type":"local_bash"}]}"#);
+        owner.close_when_done(&shell, &tally);
+        owner.close_when_done(&event_of(SUCCESS), &tally);
+        assert!(inputs.try_recv().is_err(), "closed while an agent runs");
+        let notice = event_of(r#"{"type":"system","subtype":"task_notification","task_id":"k-a2","tool_use_id":"a2","status":"completed","summary":"ok"}"#);
+        tally.take(&notice, root, now);
+        owner.close_when_done(&notice, &tally);
+        assert!(matches!(inputs.try_recv(), Ok(Input::Close)));
+        owner.close_when_done(&event_of(SUCCESS), &tally);
+        assert!(inputs.try_recv().is_err(), "closed twice");
+    }
+
+    #[test]
+    fn an_error_result_closes_stdin_whatever_still_runs() {
+        let (input, inputs) = mpsc::channel();
+        let (heard, _heard) = mpsc::channel();
+        let mut owner = Owner::new(input, heard, Arc::new(Mutex::new(true)));
+        let root = Path::new("/work");
+        let tally = waiting_tally(root, Instant::now());
+        let failure = event_of(r#"{"type":"result","subtype":"error_during_execution","is_error":true}"#);
+        owner.close_when_done(&failure, &tally);
+        assert!(matches!(inputs.try_recv(), Ok(Input::Close)));
+    }
+
+    fn exited() -> Heard {
+        use std::os::unix::process::ExitStatusExt;
+        Heard::Exited(Ok(ExitStatus::from_raw(0)))
+    }
+
+    #[test]
+    fn a_typed_line_reaches_the_session_as_a_user_message() {
+        let (input, inputs) = mpsc::channel();
+        let (heard, owner_hears) = mpsc::channel();
+        let open = Mutex::new(true);
+        heard.send(Heard::Typed("also add tests".to_string())).unwrap();
+        heard.send(exited()).unwrap();
+        let side = OwnerSide { input: &input, open: &open, listener: None };
+        let mut answer = |_: &Question, _: &str| None;
+        let waited = owner_turns(&owner_hears, &side, &mut answer);
+        assert!(waited.is_some_and(|status| status.is_ok()));
+        let Ok(Input::Line(line)) = inputs.try_recv() else {
+            panic!("no line went to the session");
+        };
+        assert_eq!(line, dialogue::user_message("also add tests"));
+    }
+
+    #[test]
+    fn a_line_typed_after_stdin_closed_is_not_sent() {
+        let (input, inputs) = mpsc::channel();
+        let (heard, owner_hears) = mpsc::channel();
+        let open = Arc::new(Mutex::new(true));
+        let mut owner = Owner::new(input.clone(), heard.clone(), Arc::clone(&open));
+        owner.close_when_done(&event_of(SUCCESS), &Tally::default());
+        assert!(matches!(inputs.try_recv(), Ok(Input::Close)));
+        assert!(!send_typed(&input, &open, "too late"));
+        heard.send(Heard::Typed("too late".to_string())).unwrap();
+        heard.send(exited()).unwrap();
+        let side = OwnerSide { input: &input, open: &open, listener: None };
+        let mut answer = |_: &Question, _: &str| None;
+        owner_turns(&owner_hears, &side, &mut answer);
+        assert!(inputs.try_recv().is_err(), "a line went after the close");
     }
 }

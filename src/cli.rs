@@ -263,6 +263,17 @@ fn epic_refusal(parsed: &Parsed) -> Option<&'static str> {
 /// None at the end of the input.
 pub fn ask(question: &str) -> Option<String> {
     let prompt = progress::question(question);
+    answer(&prompt)
+}
+
+/// One of the run's questions, with its title on the rail. None at the end of the input.
+pub fn ask_run(question: &progress::RunQuestion) -> Option<String> {
+    let prompt = progress::run_question(question);
+    answer(&prompt)
+}
+
+/// Prints the prompt as it is and reads one line. None at the end of the input.
+pub fn answer(prompt: &str) -> Option<String> {
     print!("{prompt}");
     let _ = io::stdout().flush();
     let mut line = String::new();
@@ -448,8 +459,9 @@ fn run_in_project(command: &str, parsed: &Parsed, root: PathBuf) -> Result<i32> 
     }
 }
 
-/// Ctrl-C. CHILD_PID is minus the child's process group, so kill() stops the whole group.
-/// Only async-signal-safe calls: kill, write and _exit.
+/// Ctrl-C. CHILD_PID is minus the child's process group, so kill() stops the whole group. The
+/// terminal leaves the raw mode of the typing line first. Only async-signal-safe calls: kill,
+/// tcsetattr, write and _exit.
 extern "C" fn on_interrupt(signal: libc::c_int) {
     let child = CHILD_PID.load(Ordering::SeqCst);
     if deferred(signal, child) {
@@ -461,6 +473,7 @@ extern "C" fn on_interrupt(signal: libc::c_int) {
             libc::kill(child, libc::SIGKILL);
         }
     }
+    crate::keyboard::restore_for_signal();
     let bytes = INTERRUPTED.as_bytes();
     // SAFETY: write and _exit are async-signal-safe.
     unsafe {
@@ -471,12 +484,14 @@ extern "C" fn on_interrupt(signal: libc::c_int) {
 
 /// SIGTERM, SIGHUP or SIGQUIT (`kill`, a closed terminal, Ctrl-\): while a child runs, stop it as
 /// Ctrl-C does, so no claude session keeps spending, and exit 128 + the signal. With no child, die
-/// of the signal as before, so hooks and short commands are unchanged. Only async-signal-safe calls.
+/// of the signal as before, so hooks and short commands are unchanged. The terminal leaves the
+/// typing line's raw mode first. Only async-signal-safe calls.
 extern "C" fn on_stop_signal(signal: libc::c_int) {
     let child = CHILD_PID.load(Ordering::SeqCst);
     if deferred(signal, child) {
         return;
     }
+    crate::keyboard::restore_for_signal();
     if child == 0 {
         // SAFETY: signal and raise are async-signal-safe.
         unsafe {
@@ -500,8 +515,8 @@ extern "C" fn on_stop_signal(signal: libc::c_int) {
 
 /// Ctrl-Z: pause the child's process group too, so a paused run stops spending, then pause
 /// claude-shield. The child leads its own group, so the terminal's stop does not reach it. SIGSTOP
-/// on itself, since this handler replaces the default stop. Only async-signal-safe calls: kill
-/// and raise.
+/// on itself, since this handler replaces the default stop. The shell gets the terminal back
+/// out of the typing line's raw mode. Only async-signal-safe calls: kill, tcsetattr and raise.
 extern "C" fn on_suspend(signal: libc::c_int) {
     let child = CHILD_PID.load(Ordering::SeqCst);
     if deferred(signal, child) {
@@ -513,15 +528,17 @@ extern "C" fn on_suspend(signal: libc::c_int) {
             libc::kill(child, libc::SIGSTOP);
         }
     }
+    crate::keyboard::restore_for_signal();
     // SAFETY: raise is async-signal-safe.
     unsafe {
         libc::raise(libc::SIGSTOP);
     }
 }
 
-/// fg or bg after Ctrl-Z: the child's process group goes on too. Only async-signal-safe calls:
-/// kill.
+/// fg or bg after Ctrl-Z: the child's process group goes on too, and after fg the typing line
+/// gets its raw mode back. Only async-signal-safe calls: kill and tcsetattr.
 extern "C" fn on_continue(_signal: libc::c_int) {
+    crate::keyboard::raw_again_for_signal();
     let child = CHILD_PID.load(Ordering::SeqCst);
     if child == 0 {
         return;

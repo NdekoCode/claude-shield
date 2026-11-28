@@ -9,7 +9,7 @@ use crate::error::Result;
 use crate::fail;
 use crate::jsonio::{read_json_or, write_json_atomic};
 use crate::orchestrator::{EXIT_ERROR, EXIT_STOPPED};
-use crate::{json_value, memory, paths, progress, project, settings_file, strings, system};
+use crate::{install, json_value, memory, paths, progress, project, settings_file, strings, system};
 
 fn name_of(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default();
@@ -192,6 +192,7 @@ pub fn cmd_profile(name: Option<&str>) -> Result<i32> {
     let mut manifest = manifest_object(recorded);
     settings_file::backup(&settings_path)?;
     let mut changed = Vec::new();
+    let mut advisor_written = None;
     let profile = active_profile(&config)?;
     for (key, value) in profile_settings(profile)? {
         let applied = settings_file::apply_key(&mut settings, &mut manifest, key, value, true)?;
@@ -199,14 +200,22 @@ pub fn cmd_profile(name: Option<&str>) -> Result<i32> {
             let shown = json_value::setting_text(value);
             changed.push(format!("{key}={shown}"));
         }
+        let wrote_advisor = applied && key == install::ADVISOR_KEY;
+        if wrote_advisor {
+            advisor_written = Some(json_value::text_of(value));
+        }
     }
     settings_file::save(&settings_path, &settings)?;
     write_json_atomic(&manifest_path, &Value::Object(manifest))?;
     let summary = joined_or(&changed, "no change needed");
-    let active = format!(
+    let mut active = format!(
         "Result: profile {name} is active ({summary}).\n\
          New sessions use it. `claude-shield uninstall` puts your previous values back."
     );
+    if let Some(model) = advisor_written {
+        let notice = install::advisor_notice(&model);
+        active.push_str(&format!("\nWarning: {notice}"));
+    }
     progress::result(&active, true);
     Ok(0)
 }

@@ -9,12 +9,28 @@ const SESSION_RULES: &str = include_str!("../templates/rules/session-rules.md");
 
 const NUMBER_WORDS: [&str; 9] = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 
+/// What every run session is told, whether or not the owner answers its questions.
+macro_rules! run_session_rules {
+    () => {
+        concat!(
+            "Decide reversible choices yourself. Never do what cannot be undone (push, delete data, pay, ",
+            "write to anyone): list it under \"## Needs you\" in .claude-shield/HANDOFF.md and end your turn. ",
+            "When claude-shield reports a large context or a used-up budget, finish the current step, ",
+            "use the shield-handoff skill, then end your turn at once: the run restarts you from the handoff."
+        )
+    };
+}
+
 const HEADLESS_NOTE: &str = concat!(
     "This is a headless claude-shield run: nobody reads your questions until the run ends. ",
-    "Decide reversible choices yourself. Never do what cannot be undone (push, delete data, pay, ",
-    "write to anyone): list it under \"## Needs you\" in .claude-shield/HANDOFF.md and end your turn. ",
-    "When claude-shield reports a large context or a used-up budget, finish the current step, ",
-    "use the shield-handoff skill, then end your turn at once: the run restarts you from the handoff."
+    run_session_rules!()
+);
+
+/// Without it Claude never asks: its rules would say nobody reads the questions.
+const LIVE_NOTE: &str = concat!(
+    "This claude-shield run shows on the owner's terminal, and the owner answers AskUserQuestion live: ",
+    "when a choice is the owner's to make, ask it there with its options and go on with the answer. ",
+    run_session_rules!()
 );
 
 const COMPACT_INSTRUCTIONS: &str = concat!(
@@ -48,6 +64,13 @@ pub fn session_rules(headless: bool) -> String {
     }
     let rules = without_rules(text, &[ADVISOR_RULE]);
     format!("{rules}\n{HEADLESS_NOTE}")
+}
+
+/// The rules of a run session whose questions the owner answers as they come.
+pub fn live_session_rules() -> String {
+    let text = strings::strip(SESSION_RULES);
+    let rules = without_rules(text, &[ADVISOR_RULE]);
+    format!("{rules}\n{LIVE_NOTE}")
 }
 
 pub fn cowork_rules() -> String {
@@ -406,6 +429,17 @@ mod tests {
         assert_eq!(rule_numbers(&headless), (1..=8).collect::<Vec<u32>>());
         assert!(headless.contains("8. When claude-shield reports a loop"));
         assert!(headless.ends_with(HEADLESS_NOTE));
+    }
+
+    #[test]
+    fn live_rules_say_the_owner_answers_questions() {
+        let live = live_session_rules();
+        assert!(!live.contains("advisor"), "{live}");
+        assert_eq!(rule_numbers(&live), (1..=8).collect::<Vec<u32>>());
+        assert!(live.ends_with(LIVE_NOTE));
+        assert!(live.contains("answers AskUserQuestion live"));
+        assert!(!live.contains("nobody reads"));
+        assert!(live.contains("## Needs you"));
     }
 
     #[test]

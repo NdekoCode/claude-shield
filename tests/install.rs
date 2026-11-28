@@ -194,6 +194,10 @@ mod round_trip_test {
         assert_eq!(settings["awaySummaryEnabled"], json!(false));
         assert_eq!(settings["hooks"]["Stop"], user_settings()["hooks"]["Stop"]);
         assert!(result.stdout.contains("off, rtk already filters"), "{}", result.stdout);
+        // No terminal to ask on: the install says it turned the advisor on, and how to turn it off.
+        let notice = "Warning: The advisor is on (opus): each call sends the whole conversation";
+        assert!(result.stdout.contains(notice), "{}", result.stdout);
+        assert!(result.stdout.contains("`/advisor off`"), "{}", result.stdout);
         case.assert_assets_match_templates();
         assert!(case.bin_link().is_symlink());
         assert!(!case.claude_dir.join("CLAUDE.md").exists());
@@ -205,8 +209,9 @@ mod round_trip_test {
         let case = Case::with_user_settings();
         case.install();
         let first = case.settings();
-        case.install();
+        let again = case.install();
         assert_eq!(case.settings(), first);
+        assert!(!again.stdout.contains("The advisor is on"), "{}", again.stdout);
     }
 
     #[test]
@@ -543,12 +548,14 @@ mod profile_test {
         case.install();
         let listing = case.cli_ok(&["profile"]);
         assert!(listing.stdout.contains("* max100"), "{}", listing.stdout);
-        case.cli_ok(&["profile", "pro20"]);
+        let switched = case.cli_ok(&["profile", "pro20"]);
+        assert!(switched.stdout.contains("Warning: The advisor is on (opus): "), "{}", switched.stdout);
         let settings = case.settings();
         assert_eq!(settings["model"], json!("sonnet"));
         assert_eq!(settings["advisorModel"], json!("opus"));
         assert_eq!(settings["effortLevel"], json!("medium"));
-        case.cli_ok(&["profile", "max100"]);
+        let back = case.cli_ok(&["profile", "max100"]);
+        assert!(back.stdout.contains("Warning: The advisor is on (fable): "), "{}", back.stdout);
         assert_eq!(case.settings()["model"], json!("opusplan"));
         case.cli_ok(&["uninstall"]);
         assert_eq!(case.settings(), user_settings());

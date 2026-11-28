@@ -97,6 +97,22 @@ mod init_test {
         assert!(forced.stdout.contains("- Code map: off."), "{}", forced.stdout);
         assert!(sandbox.stub_calls("graphify").is_empty());
     }
+
+    #[test]
+    fn a_fresh_graph_in_a_linked_worktree_stays_out_of_git() {
+        let sandbox = Sandbox::new();
+        let repo = sandbox.make_repo("repo", &[]);
+        let worktree = sandbox.tmp.join("wt");
+        sandbox.git(&repo, &["worktree", "add", "-q", "-b", "wt", worktree.to_str().unwrap()]);
+        sandbox.recording_stub("graphify");
+        write(&worktree.join("graphify-out").join("graph.json"), "{}");
+        let ready = sandbox.cli_in(&worktree, &["init"]);
+        assert_eq!(ready.code, 0, "{}", ready.both());
+        assert_eq!(project_json(&worktree)["graph"], "ready");
+        assert!(sandbox.stub_calls("graphify").is_empty());
+        let status = sandbox.git(&worktree, &["status", "--porcelain"]);
+        assert_eq!(status, "");
+    }
 }
 
 mod workspace_test {

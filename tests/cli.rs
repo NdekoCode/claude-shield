@@ -217,14 +217,39 @@ mod doctor_test {
     }
 
     #[test]
-    fn doctor_suggests_the_opus_advisor_when_it_is_off() {
+    fn doctor_takes_an_advisor_turned_off_as_a_choice() {
         let sandbox = installed_sandbox();
         let mut settings = read_json(&sandbox.settings_path());
         settings.as_object_mut().unwrap().remove("advisorModel");
         write_json(&sandbox.settings_path(), &settings);
         let result = sandbox.cli(&["doctor"]);
-        let expected = "[WARN] Advisor is off (no advisorModel). Turn it on with `/advisor opus`.";
+        let expected = "advisor off. Turn it on with `/advisor opus`; each call is billed.";
         assert!(result.stdout.contains(expected), "{}", result.stdout);
+        // The checks after the advisor still run.
+        assert!(result.stdout.contains("[OK] Main model "), "{}", result.stdout);
+        assert!(!result.stdout.contains("[WARN] Advisor"), "{}", result.stdout);
+    }
+
+    #[test]
+    fn doctor_warns_when_nothing_trims_command_output() {
+        let sandbox = installed_sandbox();
+        let warning = "[WARN] Nothing trims long command output";
+        let result = sandbox.cli(&["doctor"]);
+        assert!(!result.stdout.contains(warning), "{}", result.stdout);
+        let mut settings = read_json(&sandbox.settings_path());
+        settings["hooks"].as_object_mut().unwrap().remove("PreToolUse");
+        write_json(&sandbox.settings_path(), &settings);
+        let result = sandbox.cli(&["doctor"]);
+        assert!(result.stdout.contains(warning), "{}", result.stdout);
+        let rtk = json!([{"matcher": "Bash", "hooks": [{"type": "command", "command": "rtk hook claude"}]}]);
+        settings["hooks"]["PreToolUse"] = rtk;
+        write_json(&sandbox.settings_path(), &settings);
+        let result = sandbox.cli(&["doctor"]);
+        let dead_hook = "rtk's hook is in settings.json but rtk is not installed";
+        assert!(result.stdout.contains(dead_hook), "{}", result.stdout);
+        sandbox.stub("rtk", "exit 0");
+        let result = sandbox.cli(&["doctor"]);
+        assert!(!result.stdout.contains(warning), "{}", result.stdout);
     }
 
     #[test]

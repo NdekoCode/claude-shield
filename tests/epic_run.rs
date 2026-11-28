@@ -156,7 +156,7 @@ fn open_tasks_run_in_order_get_ticked_and_one_review_ends_the_epic() {
     assert!(prompts[3].starts_with(FINAL_REVIEW_START), "{}", start(&prompts[3]));
     assert_eq!(case.prompts_with(CART), 1);
     assert!(result.stdout.contains(&format!("Task 1 of 2: {CART}")));
-    assert!(result.stdout.contains("Task 1 of 2 done in 1 build sessions."));
+    assert!(result.stdout.contains("Task 1 of 2 done in 1 build session."));
     assert!(result.stdout.contains("Task 2 of 2 done (quick mode)."));
     assert!(result.stdout.contains("Result: all 2 open tasks done."));
     assert!(result.stdout.contains("Epic total:"));

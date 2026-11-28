@@ -197,6 +197,40 @@ mod approval_test {
         assert!(result.stdout.contains("claude-shield go"));
     }
 
+    /// A run whose plan the owner changes once before saying go.
+    fn changed_plan_run(case: &Case) -> Output {
+        let reviewed = format!("{PLAN_THREE_STEPS}\n## Review\nStep 3 misses the empty case.\n");
+        let done_plan = PLAN_THREE_STEPS.replace("- [ ]", "- [x]");
+        case.sandbox.install_fake_claude(&[
+            json!({"write": {".claude-shield/PLAN.md": PLAN_THREE_STEPS}, "result": "plan v1"}),
+            json!({"write": {".claude-shield/PLAN.md": reviewed}, "result": "review"}),
+            json!({"result": "plan v2"}),
+            json!({"write": {".claude-shield/PLAN.md": done_plan, "src/a.py": "A = 1\n"}, "result": "All steps done.\nSHIELD_DONE"}),
+            json!({"result": "No bugs found."}),
+        ]);
+        let result = case.run_shield(&["run", "add a login page with tests"], "also add thanks.txt\ngo\n");
+        assert_eq!(result.code, 0, "{}", result.both());
+        result
+    }
+
+    #[test]
+    fn the_old_review_goes_once_the_owner_changes_the_plan() {
+        let case = Case::new();
+        let result = changed_plan_run(&case);
+        assert_eq!(result.stdout.matches("Step 3 misses the empty case.").count(), 1, "{}", result.stdout);
+    }
+
+    #[test]
+    fn the_owners_plan_changes_reach_the_final_review() {
+        let case = Case::new();
+        changed_plan_run(&case);
+        let prompts = case.prompts();
+        let review = prompts.last().unwrap();
+        assert!(review.contains("Review the changes below"), "{review}");
+        let changes = "The owner asked for these changes to the plan, so they are part of the task:\n- also add thanks.txt";
+        assert!(review.contains(changes), "{review}");
+    }
+
     #[test]
     fn no_answer_keeps_the_plan_and_builds_nothing() {
         let case = Case::new();

@@ -13,7 +13,7 @@ use crate::error::{Error, Result};
 use crate::jsonio::read_json_or;
 use crate::project::Stack;
 use crate::tools::{self, Stdin};
-use crate::{assets, hints, json_value, memory, numeric, paths, project, savings, settings_file, strings, system, transcript};
+use crate::{assets, hints, install, json_value, memory, numeric, paths, project, savings, settings_file, strings, system, transcript};
 
 const OK: &str = "OK";
 const WARN: &str = "WARN";
@@ -373,12 +373,26 @@ fn check_models(report: &mut Report, settings: &Map<String, Value>, config: &Val
         profile_row = format!("Profile {profile_name}, {description}");
     }
     report.add(OK, profile_row);
-    let Some(advisor) = advisor.filter(|value| json_value::truthy(Some(value))) else {
-        report.add(
-            WARN,
-            "Advisor is off (no advisorModel). Turn it on with `/advisor opus`.",
-        );
-        return Ok(());
+    let advisor = advisor.filter(|value| json_value::truthy(Some(value)));
+    check_advisor(report, model, advisor);
+    for (key, wanted) in quiet_settings(config)? {
+        let current = settings.get(&key).unwrap_or(&Value::Null);
+        if json_value::eq(current, &wanted) {
+            continue;
+        }
+        let current_text = json_value::literal_of(current);
+        let wanted_text = json_value::literal_of(&wanted);
+        report.add(WARN, format!("{key} is {current_text}; {wanted_text} avoids background requests."));
+    }
+    Ok(())
+}
+
+fn check_advisor(report: &mut Report, model: Option<&Value>, advisor: Option<&Value>) {
+    let Some(advisor) = advisor else {
+        // Off is a choice: each advisor call is billed apart, and the install asks first.
+        let model_text = json_value::field_text_or(model, "default");
+        report.add(OK, format!("Main model {model_text}, advisor off. Turn it on with `/advisor opus`; each call is billed."));
+        return;
     };
     let main_rank = rank(model);
     let advisor_rank = rank(Some(advisor));
@@ -396,15 +410,38 @@ fn check_models(report: &mut Report, settings: &Map<String, Value>, config: &Val
         let model_text = json_value::field_text_or(model, "default");
         report.add(OK, format!("Main model {model_text}, advisor {advisor_text}."));
     }
-    for (key, wanted) in quiet_settings(config)? {
-        let current = settings.get(&key).unwrap_or(&Value::Null);
-        if json_value::eq(current, &wanted) {
-            continue;
-        }
-        let current_text = json_value::literal_of(current);
-        let wanted_text = json_value::literal_of(&wanted);
-        report.add(WARN, format!("{key} is {current_text}; {wanted_text} avoids background requests."));
+}
+
+/// The install turns the guard on only when rtk does not trim command output already, so
+/// removing rtk later leaves neither.
+fn check_noise_guard(report: &mut Report, settings: &Map<String, Value>, config: &Value) -> Result<()> {
+    let events = settings_file::shield_events(settings);
+    if events.is_empty() {
+        return Ok(());
     }
+    // Uninstalling rtk usually leaves its hook behind, and the hook then trims nothing.
+    let rtk_hook = settings_file::has_rtk_hook(settings);
+    let rtk_found = system::which("rtk").is_some();
+    let rtk_filters = rtk_hook && rtk_found;
+    let wanted = install::noise_guard_on(config, rtk_filters)?;
+    let guard_on = events.contains_key(settings_file::NOISE_GUARD_EVENT.0);
+    let unguarded = wanted && !guard_on;
+    if !unguarded {
+        return Ok(());
+    }
+    if rtk_hook {
+        report.add(
+            WARN,
+            "Nothing trims long command output: rtk's hook is in settings.json but rtk is not installed. \
+             Install rtk again, or remove its hook and run `claude-shield install` to turn the guard on.",
+        );
+        return Ok(());
+    }
+    report.add(
+        WARN,
+        "Nothing trims long command output: rtk is not connected and the noisy-command guard is off. \
+         Run `claude-shield install` to turn the guard on.",
+    );
     Ok(())
 }
 
@@ -612,6 +649,7 @@ pub fn run(cwd: &Path) -> Result<(String, i32)> {
     check_install(&mut report, &settings)?;
     check_models(&mut report, &settings, &config)?;
     check_tools(&mut report, &settings);
+    check_noise_guard(&mut report, &settings, &config)?;
     check_tool_search(&mut report, &settings);
     check_project(&mut report, cwd, &config)?;
     check_errors_log(&mut report);
