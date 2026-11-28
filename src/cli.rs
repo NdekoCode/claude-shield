@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use crate::cli_help;
 use crate::error::Result;
 use crate::orchestrator::{run_epic, Orchestrator, EXIT_ERROR};
-use crate::{config, cowork, doctor, install, paths, project, savings, tasks};
+use crate::{config, cowork, doctor, install, paths, progress, project, savings, tasks};
 
 pub const COMMANDS: [&str; 16] = [
     "install", "uninstall", "update", "init", "run", "quick", "go", "resume", "ship", "done", "epic", "profile", "doctor",
@@ -262,7 +262,8 @@ fn epic_refusal(parsed: &Parsed) -> Option<&'static str> {
 
 /// None at the end of the input.
 pub fn ask(question: &str) -> Option<String> {
-    print!("{question}");
+    let prompt = progress::question(question);
+    print!("{prompt}");
     let _ = io::stdout().flush();
     let mut line = String::new();
     let read = io::stdin().lock().read_line(&mut line);
@@ -333,6 +334,17 @@ fn cmd_savings(parsed: &Parsed) -> Result<i32> {
 }
 
 fn dispatch(parsed: &Parsed) -> Result<i32> {
+    let result = run_command(parsed);
+    // An error closes the rail where it is reported.
+    if let Ok(code) = &result {
+        progress::outro(*code);
+    }
+    result
+}
+
+/// The commands drawn like the skills CLI's add and init open the rail with its logo, after
+/// their own refusals; the others print plain lines.
+fn run_command(parsed: &Parsed) -> Result<i32> {
     let command = parsed.command.as_str();
     match command {
         "install" => {
@@ -347,10 +359,17 @@ fn dispatch(parsed: &Parsed) -> Result<i32> {
             }
             let tools = tool_choice(no_tools, with_tools);
             let terminal = io::stdin().is_terminal();
+            progress::intro();
             return install::install(source.as_deref(), tools, parsed.value("--profile"), terminal);
         }
-        "uninstall" => return install::uninstall(parsed.flag("--purge")),
-        "update" => return install::update(parsed.flag("--tools")),
+        "uninstall" => {
+            progress::intro();
+            return install::uninstall(parsed.flag("--purge"));
+        }
+        "update" => {
+            progress::intro();
+            return install::update(parsed.flag("--tools"));
+        }
         "init" => {
             let path = parsed.positionals.first().map(String::as_str).unwrap_or(".");
             return tasks::cmd_init(path);
@@ -358,7 +377,7 @@ fn dispatch(parsed: &Parsed) -> Result<i32> {
         "doctor" => {
             let cwd = std::env::current_dir()?;
             let (text, code) = doctor::run(&cwd)?;
-            println!("{text}");
+            progress::checklist(&text);
             return Ok(code);
         }
         "profile" => {
@@ -378,7 +397,7 @@ fn dispatch(parsed: &Parsed) -> Result<i32> {
         "done" => return tasks::cmd_done(parsed.flag("--force")),
         "epic" => {
             if let Some(refusal) = epic_refusal(parsed) {
-                println!("{refusal}");
+                progress::result(refusal, false);
                 return Ok(EXIT_ERROR);
             }
             let runs = parsed.flag("--run");
@@ -406,6 +425,11 @@ fn dispatch(parsed: &Parsed) -> Result<i32> {
         );
         return Ok(EXIT_ERROR);
     };
+    progress::intro();
+    run_in_project(command, parsed, root)
+}
+
+fn run_in_project(command: &str, parsed: &Parsed, root: PathBuf) -> Result<i32> {
     let config = config::load_config()?;
     if project::is_initializable(&root)? {
         project::ensure_project_dir(&root)?;
@@ -607,12 +631,38 @@ fn catch_interrupt() {
 }
 
 fn report_error(error: &crate::error::Error) {
+    if progress::is_open() {
+        report_error_on_rail(error);
+        // The rail draws on stdout: a stderr sent to a file still gets the error there. On a
+        // parent's rail the parent shows both, and the error would show twice.
+        let stderr_elsewhere = !io::stderr().is_terminal();
+        let own_rail = !progress::is_embedded();
+        if stderr_elsewhere && own_rail {
+            report_plain_error(error);
+        }
+        return;
+    }
+    report_plain_error(error);
+}
+
+fn report_plain_error(error: &crate::error::Error) {
     if error.from_os {
         eprintln!("Result: stopped. The system refused a file operation: {error}");
         eprintln!("Next: fix the permission or path above, then run the same command again.");
         return;
     }
     eprintln!("Result: stopped. {error}");
+}
+
+/// The same words as report_error, inside the rail of the run, which they close.
+fn report_error_on_rail(error: &crate::error::Error) {
+    if error.from_os {
+        progress::refusal(&format!("Result: stopped. The system refused a file operation: {error}"));
+        progress::next("Next: fix the permission or path above, then run the same command again.");
+    } else {
+        progress::refusal(&format!("Result: stopped. {error}"));
+    }
+    progress::outro(EXIT_ERROR);
 }
 
 pub fn main(argv: &[String]) -> i32 {

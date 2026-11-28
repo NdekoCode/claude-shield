@@ -123,6 +123,8 @@ mod full_cycle_test {
             assert_eq!(call.orchestrated.as_deref(), Some("1"));
             assert_eq!(call.cwd, case.repo.display().to_string());
             assert!(call.has("--exclude-dynamic-system-prompt-sections"));
+            assert_eq!(call.arg_after("--output-format"), "stream-json");
+            assert!(call.has("--verbose"));
             let prompt = call.prompt();
             let opening = prompt.trim_start();
             assert!(!opening.starts_with("/ship"));

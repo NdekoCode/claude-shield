@@ -34,6 +34,59 @@ fn home_from_env(value: &OsStr) -> PathBuf {
     PathBuf::from(OsStr::from_bytes(bytes))
 }
 
+/// `path` as the skills CLI shows one: "~/..." under the home folder.
+pub fn tilde(path: &Path) -> String {
+    tilde_under(path, &home())
+}
+
+/// Each path under the home folder in `text` written with "~", for a line on the rail.
+pub fn tilde_text(text: &str) -> String {
+    let home = home();
+    tilde_text_under(text, &home)
+}
+
+/// A path right after a quote stays whole: `~` does not expand inside quotes, so a command copied
+/// from the text would break.
+fn tilde_text_under(text: &str, home: &Path) -> String {
+    let root_home = home == Path::new("/");
+    if root_home {
+        return text.to_string();
+    }
+    let prefix = format!("{}/", home.display());
+    let mut shown = String::new();
+    let mut rest = text;
+    while let Some(found) = rest.find(&prefix) {
+        let (before, after) = rest.split_at(found);
+        shown.push_str(before);
+        let after_single = before.ends_with('\'');
+        let after_double = before.ends_with('"');
+        let quoted = after_single || after_double;
+        if quoted {
+            shown.push_str(&prefix);
+        } else {
+            shown.push_str("~/");
+        }
+        rest = &after[prefix.len()..];
+    }
+    shown.push_str(rest);
+    shown
+}
+
+fn tilde_under(path: &Path, home: &Path) -> String {
+    let shown = path.display().to_string();
+    let root_home = home == Path::new("/");
+    if root_home {
+        return shown;
+    }
+    let Ok(rest) = path.strip_prefix(home) else {
+        return shown;
+    };
+    if rest.as_os_str().is_empty() {
+        return "~".to_string();
+    }
+    format!("~/{}", rest.display())
+}
+
 fn home_from_password_database() -> PathBuf {
     let found = env::home_dir();
     found.unwrap_or_else(|| PathBuf::from("~"))
@@ -123,6 +176,31 @@ mod tests {
         assert_eq!(home_from_env(OsStr::new("/Users/me")), PathBuf::from("/Users/me"));
         assert_eq!(home_from_env(OsStr::new("//")), PathBuf::from("/"));
         assert_eq!(home_from_env(OsStr::new("")), PathBuf::from("/"));
+    }
+
+    #[test]
+    fn tilde_shortens_only_paths_under_home() {
+        let home = Path::new("/Users/me");
+        assert_eq!(tilde_under(Path::new("/Users/me/.claude-shield/bin/claude-shield"), home), "~/.claude-shield/bin/claude-shield");
+        assert_eq!(tilde_under(Path::new("/Users/me"), home), "~");
+        assert_eq!(tilde_under(Path::new("/Users/meadow/x"), home), "/Users/meadow/x");
+        assert_eq!(tilde_under(Path::new("/opt/x"), Path::new("/")), "/opt/x");
+    }
+
+    #[test]
+    fn tilde_text_shortens_each_path_under_home() {
+        let home = Path::new("/Users/me");
+        let warning = "/Users/me/.local/bin is not in your PATH. Copy /Users/me/a to /Users/meadow/b.";
+        assert_eq!(tilde_text_under(warning, home), "~/.local/bin is not in your PATH. Copy ~/a to /Users/meadow/b.");
+        assert_eq!(tilde_text_under("/x/y", Path::new("/")), "/x/y");
+    }
+
+    #[test]
+    fn tilde_text_keeps_a_quoted_path_whole() {
+        let home = Path::new("/Users/me");
+        let next = "Next: run `cd '/Users/me/a b' && zip x`, then open \"/Users/me/c\" or /Users/me/d.";
+        let expected = "Next: run `cd '/Users/me/a b' && zip x`, then open \"/Users/me/c\" or ~/d.";
+        assert_eq!(tilde_text_under(next, home), expected);
     }
 
     #[test]

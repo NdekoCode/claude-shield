@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Map, Value};
 
 use crate::error::{Error, Result};
+use crate::progress::{Item, Line, State};
 use crate::{fail, json_value, paths, strings, system};
 
 pub const INSTALL_TIMEOUT_SECONDS: u64 = 900;
@@ -28,6 +29,8 @@ const POLL: Duration = Duration::from_millis(10);
 
 pub struct Tool {
     pub name: &'static str,
+    /// Its mark on the rail, after its own logo: one column wide, in Menlo, never an emoji.
+    pub icon: &'static str,
     pub binary: &'static str,
     pub purpose: &'static str,
     pub installers: &'static [&'static [&'static str]],
@@ -37,14 +40,48 @@ pub struct Tool {
     pub removal: &'static str,
 }
 
+/// One outcome of a tool: its state for the rail, and its words for both views.
+pub struct ToolLine {
+    pub tool: &'static Tool,
+    pub state: State,
+    pub text: String,
+    /// What to do about it, printed after the text.
+    pub hint: Option<String>,
+}
+
+impl ToolLine {
+    pub fn new(tool: &'static Tool, state: State, text: &str) -> ToolLine {
+        ToolLine { tool, state, text: text.to_string(), hint: None }
+    }
+
+    pub fn hinted(tool: &'static Tool, state: State, text: &str, hint: String) -> ToolLine {
+        ToolLine { tool, state, text: text.to_string(), hint: Some(hint) }
+    }
+
+    /// The line printed outside the rail, such as "rtk: already installed.".
+    pub fn plain(&self) -> String {
+        let name = self.tool.name;
+        let text = &self.text;
+        match &self.hint {
+            Some(hint) => format!("{name}: {text}. {hint}"),
+            None => format!("{name}: {text}."),
+        }
+    }
+}
+
 /// rtk's repository and a development commit made after its v0.48.0 tag, the one claude-shield
 /// was tested with, so every install gets the same rtk.
 pub const RTK_GIT: &str = "https://github.com/rtk-ai/rtk";
 pub const RTK_REV: &str = "5e0f92cd108fc5a985022c5eb525a401f97fa11f";
 
+/// rtk, the first of TOOLS.
+const RTK: &Tool = &TOOLS[0];
+
 pub const TOOLS: [Tool; 3] = [
     Tool {
         name: "rtk",
+        // A shell prompt: rtk filters what commands print.
+        icon: "❯",
         binary: "rtk",
         purpose: "compresses command output before it reaches Claude",
         installers: &[&["cargo", "install", "--git", RTK_GIT, "--rev", RTK_REV, "rtk"]],
@@ -55,6 +92,8 @@ pub const TOOLS: [Tool; 3] = [
     },
     Tool {
         name: "graphify",
+        // Linked nodes: graphify draws the code as a graph.
+        icon: "❖",
         binary: "graphify",
         purpose: "builds a local code map so Claude reads fewer files",
         installers: &[&["uv", "tool", "install", "graphifyy"], &["pipx", "install", "graphifyy"]],
@@ -65,6 +104,8 @@ pub const TOOLS: [Tool; 3] = [
     },
     Tool {
         name: "caveman",
+        // A club: caveman's own README says "Pick your club".
+        icon: "♣",
         binary: "caveman",
         purpose: "gives shorter answers and tracks tokens",
         installers: &[&["npm", "install", "-g", "@caveman-ai/cli"]],
@@ -167,10 +208,18 @@ fn stop(child: &mut Child) {
 /// a big output never blocks it. Ok(Err(..)) when the program cannot start or runs out of time; Err
 /// when the output is not UTF-8.
 pub fn run_captured(argv: &[&OsStr], stdin: Stdin, timeout_seconds: Option<u64>) -> Result<Attempt> {
+    run_captured_with(argv, stdin, timeout_seconds, &[])
+}
+
+/// The same, with `variables` added to the child's environment.
+pub fn run_captured_with(argv: &[&OsStr], stdin: Stdin, timeout_seconds: Option<u64>, variables: &[(&str, String)]) -> Result<Attempt> {
     let Some((program, arguments)) = argv.split_first() else {
         fail!("there is no program to run.");
     };
     let mut command = Command::new(program);
+    for (name, value) in variables {
+        command.env(name, value);
+    }
     command.args(arguments);
     command.stdin(stdin_of(stdin)).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = match command.spawn() {
@@ -232,12 +281,44 @@ pub fn question_for(tool: &Tool, installer: Option<&[&str]>) -> String {
     format!("Install {name}, which {purpose}? It runs `{command}` and {changes}. [y/N] ")
 }
 
-fn declined_line(tool: &Tool, installed: bool) -> String {
-    let name = tool.name;
-    if installed {
-        return format!("{name}: not connected, as you answered. To connect it later: {}", tool.connect);
+/// One summary item per tool: its first line names it, the next ones go under it, and the
+/// item takes the worst state of its lines.
+pub fn summary_items(tool_lines: &[ToolLine]) -> Vec<Item> {
+    let mut items: Vec<Item> = Vec::new();
+    for line in tool_lines {
+        let name = line.tool.name;
+        let same_tool = items.last().is_some_and(|item| item.name == name);
+        if let (true, Some(item)) = (same_tool, items.last_mut()) {
+            item.state = item.state.max(line.state);
+            item.lines.push(Line::note(&line.text));
+            push_hint(item, line);
+            continue;
+        }
+        let mut item = Item { icon: Some(line.tool.icon), state: line.state, name: name.to_string(), detail: line.text.clone(), lines: Vec::new() };
+        push_hint(&mut item, line);
+        items.push(item);
     }
-    format!("{name}: left out, as you answered. To add it later: {}", tool.manual)
+    items
+}
+
+fn push_hint(item: &mut Item, line: &ToolLine) {
+    if let Some(hint) = &line.hint {
+        item.lines.push(Line::note(hint));
+    }
+}
+
+fn declined_line(tool: &'static Tool, installed: bool) -> ToolLine {
+    if installed {
+        let hint = format!("To connect it later: {}", tool.connect);
+        return ToolLine::hinted(tool, State::Off, "not connected, as you answered", hint);
+    }
+    let hint = format!("To add it later: {}", tool.manual);
+    ToolLine::hinted(tool, State::Off, "left out, as you answered", hint)
+}
+
+fn missing_line(tool: &'static Tool, state: State) -> ToolLine {
+    let hint = format!("To add it ({}): {}", tool.purpose, tool.manual);
+    ToolLine::hinted(tool, state, "not installed", hint)
 }
 
 fn needs_wiring(name: &str, rtk_hook_present: bool) -> bool {
@@ -290,26 +371,27 @@ fn is_wanted(wanted: &Value, name: &str) -> Result<bool> {
     Ok(turned_on)
 }
 
-pub fn ensure_tools(config: &Value, rtk_hook_present: bool, consent: &mut dyn FnMut(&str) -> bool) -> Result<Vec<String>> {
+/// Each tool's outcome, in TOOLS order; a tool that gets wired has a second line for that.
+pub fn ensure_tools(config: &Value, rtk_hook_present: bool, consent: &mut dyn FnMut(&str) -> bool) -> Result<Vec<ToolLine>> {
     let mut report = Vec::new();
     let wanted = wanted_tools(config)?;
     for tool in &TOOLS {
         let name = tool.name;
         if !is_wanted(&wanted, name)? {
-            report.push(format!("{name}: skipped (turned off in config)."));
+            report.push(ToolLine::new(tool, State::Off, "skipped (turned off in config)"));
             continue;
         }
         let installed = find(tool.binary).is_some();
         let wiring = needs_wiring(name, rtk_hook_present);
         if installed && !wiring {
-            report.push(format!("{name}: already installed."));
+            report.push(ToolLine::new(tool, State::Done, "already installed"));
             continue;
         }
         let mut installer = None;
         if !installed {
             installer = available_installer(tool);
             if installer.is_none() {
-                report.push(format!("{name}: not installed. To add it ({}): {}", tool.purpose, tool.manual));
+                report.push(missing_line(tool, State::Off));
                 continue;
             }
         }
@@ -320,52 +402,61 @@ pub fn ensure_tools(config: &Value, rtk_hook_present: bool, consent: &mut dyn Fn
             continue;
         }
         if installed {
-            report.push(format!("{name}: already installed."));
+            report.push(ToolLine::new(tool, State::Done, "already installed"));
         } else {
             let Some(used) = try_install(tool)? else {
-                report.push(format!("{name}: not installed. To add it ({}): {}", tool.purpose, tool.manual));
+                report.push(missing_line(tool, State::Failed));
                 continue;
             };
             let command = used.join(" ");
-            report.push(format!("{name}: installed with `{command}`."));
+            let text = format!("installed with `{command}`");
+            report.push(ToolLine::new(tool, State::Done, &text));
         }
-        let wired = wire(name, rtk_hook_present)?;
+        let wired = wire(tool, rtk_hook_present)?;
         report.extend(wired);
     }
     Ok(report)
 }
 
-fn wire(name: &str, rtk_hook_present: bool) -> Result<Vec<String>> {
+fn wire(tool: &'static Tool, rtk_hook_present: bool) -> Result<Vec<ToolLine>> {
+    let name = tool.name;
     let wires_rtk = name == "rtk" && !rtk_hook_present;
     if wires_rtk {
         let done = run_quietly(&["rtk", "init", "--global", "--auto-patch"])?;
         if done {
-            return Ok(vec!["rtk: hook added to Claude Code (rtk init --global).".to_string()]);
+            return Ok(vec![ToolLine::new(tool, State::Done, "hook added to Claude Code (rtk init --global)")]);
         }
-        return Ok(vec!["rtk: run `rtk init --global` once to connect it to Claude Code.".to_string()]);
+        let text = "run `rtk init --global` once to connect it to Claude Code";
+        return Ok(vec![ToolLine::new(tool, State::Attention, text)]);
     }
     let graphify_skill = paths::claude_skills_dir().join("graphify");
     let wires_graphify = name == "graphify" && !system::exists(&graphify_skill);
     if wires_graphify {
         let done = run_quietly(&["graphify", "install", "--platform", "claude"])?;
         if done {
-            return Ok(vec!["graphify: skill added to Claude Code.".to_string()]);
+            return Ok(vec![ToolLine::new(tool, State::Done, "skill added to Claude Code")]);
         }
-        return Ok(vec!["graphify: run `graphify install --platform claude` once to add its skill.".to_string()]);
+        let text = "run `graphify install --platform claude` once to add its skill";
+        return Ok(vec![ToolLine::new(tool, State::Attention, text)]);
     }
     Ok(Vec::new())
 }
 
-pub fn removal_lines() -> Result<Vec<String>> {
-    let mut lines = Vec::new();
+/// Each installed tool, with how to remove it.
+pub fn removals() -> Result<Vec<(&'static Tool, String)>> {
+    let mut found_tools = Vec::new();
     for tool in &TOOLS {
         let Some(found) = find(tool.binary) else {
             continue;
         };
         let removal = removal_of(tool, &found)?;
-        lines.push(format!("{} stays installed. To remove it: {removal}.", tool.name));
+        found_tools.push((tool, removal));
     }
-    Ok(lines)
+    Ok(found_tools)
+}
+
+pub fn removal_line(tool: &Tool, removal: &str) -> String {
+    format!("{} stays installed. To remove it: {removal}.", tool.name)
 }
 
 /// How to remove `tool`, found at `found`. Its `removal` fits the way claude-shield installs it;
@@ -448,31 +539,36 @@ fn rtk_origin(found: &Path) -> Result<RtkOrigin> {
 /// The `claude-shield update --tools` line for an rtk cargo installed, from `cargo install --list`
 /// (None when cargo is missing or fails). rtk is never rebuilt there: at the pinned commit it is up
 /// to date, and claude-shield cannot tell whether another commit is older or newer, so it leaves it.
-fn rtk_update_line_for(list: Option<&str>) -> String {
+fn rtk_update_line_for(list: Option<&str>) -> ToolLine {
     let short_pin = &RTK_REV[..7];
     let Some(list) = list else {
-        return "rtk: `cargo install --list` gave no answer, so its commit is unknown; left as is.".to_string();
+        return ToolLine::new(RTK, State::Off, "`cargo install --list` gave no answer, so its commit is unknown; left as is");
     };
     let commit = cargo_rtk_commit(list);
     let Some(commit) = commit else {
-        return "rtk: installed another way than cargo from its repository, left as is.".to_string();
+        return ToolLine::new(RTK, State::Off, "installed another way than cargo from its repository, left as is");
     };
     if RTK_REV.starts_with(commit) {
-        return format!("rtk: up to date (commit {short_pin}, the one claude-shield pins).");
+        let text = format!("up to date (commit {short_pin}, the one claude-shield pins)");
+        return ToolLine::new(RTK, State::Done, &text);
     }
-    format!("rtk: at commit {commit}, left as is. To move to the commit claude-shield pins: cargo install --git {RTK_GIT} --rev {RTK_REV} rtk --force")
+    let text = format!("at commit {commit}, left as is");
+    let hint = format!("To move to the commit claude-shield pins: cargo install --git {RTK_GIT} --rev {RTK_REV} rtk --force");
+    ToolLine::hinted(RTK, State::Attention, &text, hint)
 }
 
 /// The `claude-shield update --tools` line for the rtk at `found`, the one PATH finds. rtk is never
 /// updated there: one from Homebrew or elsewhere is left to the way it was installed, and one cargo
 /// installed is compared with the pinned commit (rtk_update_line_for).
-pub fn rtk_update_line(found: &Path) -> Result<String> {
+pub fn rtk_update_line(found: &Path) -> Result<ToolLine> {
     let origin = rtk_origin(found)?;
     if origin == RtkOrigin::Homebrew {
-        return Ok("rtk: installed with Homebrew, left as is. To update it: brew upgrade rtk".to_string());
+        let hint = "To update it: brew upgrade rtk".to_string();
+        return Ok(ToolLine::hinted(RTK, State::Off, "installed with Homebrew, left as is", hint));
     }
     if origin == RtkOrigin::Other {
-        return Ok(format!("rtk: {} was installed another way than cargo, left as is.", found.display()));
+        let text = format!("{} was installed another way than cargo, left as is", found.display());
+        return Ok(ToolLine::new(RTK, State::Off, &text));
     }
     let Some(cargo) = system::which("cargo") else {
         return Ok(rtk_update_line_for(None));
@@ -520,14 +616,14 @@ mod tests {
     #[test]
     fn an_rtk_at_the_pin_is_up_to_date() {
         assert_eq!(cargo_rtk_commit(LISTED_AT_PIN), Some("5e0f92cd"));
-        let line = rtk_update_line_for(Some(LISTED_AT_PIN));
+        let line = rtk_update_line_for(Some(LISTED_AT_PIN)).plain();
         assert_eq!(line, "rtk: up to date (commit 5e0f92c, the one claude-shield pins).");
     }
 
     #[test]
     fn an_rtk_at_another_commit_is_left_with_the_command() {
         let listed = "rtk v1.2.1 (https://github.com/rtk-ai/rtk#d0f0399a):\n    rtk\n";
-        let line = rtk_update_line_for(Some(listed));
+        let line = rtk_update_line_for(Some(listed)).plain();
         let expected = format!(
             "rtk: at commit d0f0399a, left as is. To move to the commit claude-shield pins: \
              cargo install --git {RTK_GIT} --rev {RTK_REV} rtk --force"
@@ -538,14 +634,14 @@ mod tests {
     #[test]
     fn an_rtk_cargo_did_not_build_from_its_repository_is_left() {
         let left = "rtk: installed another way than cargo from its repository, left as is.";
-        assert_eq!(rtk_update_line_for(Some("rtk v0.9.0:\n    rtk\n")), left);
-        assert_eq!(rtk_update_line_for(Some("")), left);
+        assert_eq!(rtk_update_line_for(Some("rtk v0.9.0:\n    rtk\n")).plain(), left);
+        assert_eq!(rtk_update_line_for(Some("")).plain(), left);
     }
 
     #[test]
     fn an_rtk_whose_commit_cargo_cannot_list_is_left() {
         let unknown = "rtk: `cargo install --list` gave no answer, so its commit is unknown; left as is.";
-        assert_eq!(rtk_update_line_for(None), unknown);
+        assert_eq!(rtk_update_line_for(None).plain(), unknown);
     }
 
     #[test]
@@ -561,7 +657,34 @@ mod tests {
         let connect = question_for(&TOOLS[1], None);
         let expected = "Connect graphify to Claude Code? It adds its skill to ~/.claude/skills (graphify install --platform claude). [y/N] ";
         assert_eq!(connect, expected);
-        assert_eq!(declined_line(&TOOLS[0], true), "rtk: not connected, as you answered. To connect it later: rtk init --global");
-        assert!(declined_line(&TOOLS[2], false).starts_with("caveman: left out, as you answered. To add it later: npm install -g"));
+        assert_eq!(declined_line(&TOOLS[0], true).plain(), "rtk: not connected, as you answered. To connect it later: rtk init --global");
+        assert!(declined_line(&TOOLS[2], false).plain().starts_with("caveman: left out, as you answered. To add it later: npm install -g"));
+    }
+
+    #[test]
+    fn a_wired_tool_is_one_item_with_its_worst_state() {
+        let installed = ToolLine::new(&TOOLS[0], State::Done, "installed with `cargo install rtk`");
+        let unwired = ToolLine::new(&TOOLS[0], State::Attention, "run `rtk init --global` once to connect it to Claude Code");
+        let missing = missing_line(&TOOLS[2], State::Off);
+        let items = summary_items(&[installed, unwired, missing]);
+        assert_eq!(items.len(), 2);
+        assert_eq!(items[0].icon, Some("❯"));
+        assert_eq!(items[0].state, State::Attention);
+        assert_eq!(items[0].detail, "installed with `cargo install rtk`");
+        assert_eq!(items[0].lines[0].text, "run `rtk init --global` once to connect it to Claude Code");
+        assert_eq!(items[1].name, "caveman");
+        assert_eq!(items[1].detail, "not installed");
+        assert!(items[1].lines[0].text.starts_with("To add it (gives shorter answers"));
+    }
+
+    #[test]
+    fn plain_lines_keep_their_words_and_periods() {
+        let done = ToolLine::new(&TOOLS[2], State::Done, "already installed");
+        assert_eq!(done.plain(), "caveman: already installed.");
+        let missing = missing_line(&TOOLS[2], State::Off);
+        let expected = "caveman: not installed. To add it (gives shorter answers and tracks tokens): npm install -g @caveman-ai/cli";
+        assert_eq!(missing.plain(), expected);
+        let skipped = ToolLine::new(&TOOLS[0], State::Off, "skipped (turned off in config)");
+        assert_eq!(skipped.plain(), "rtk: skipped (turned off in config).");
     }
 }

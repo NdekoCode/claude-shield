@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::error::Result;
 use crate::jsonio::{pretty_json, read_json_or};
-use crate::{assets, paths, rules, strings, system};
+use crate::{assets, paths, progress, rules, strings, system};
 
 /// Plugin names that start with "claude-" are reserved, so the plugin is not called claude-shield.
 pub const PLUGIN_NAME: &str = "shield";
@@ -43,11 +43,12 @@ pub fn cmd_cowork_plugin(out: Option<&Path>) -> Result<i32> {
     let out_dir = std::path::absolute(&chosen)?;
     let plugin_dir = out_dir.join(PLUGIN_NAME);
     if !may_replace(&plugin_dir)? {
-        println!(
-            "Result: stopped. {} holds something other than the {PLUGIN_NAME} plugin, so it stays as it is.",
+        let refusal = format!(
+            "Result: stopped. {} holds something other than the {PLUGIN_NAME} plugin, so it stays as it is.\n\
+             Next: run it again with --out set to another folder.",
             plugin_dir.display()
         );
-        println!("Next: run it again with --out set to another folder.");
+        progress::result(&refusal, false);
         return Ok(1);
     }
     if system::exists(&plugin_dir) {
@@ -68,8 +69,12 @@ pub fn cmd_cowork_plugin(out: Option<&Path>) -> Result<i32> {
     let zipped = command.output()?;
     if !zipped.status.success() {
         let stderr = String::from_utf8_lossy(&zipped.stderr);
-        println!("Result: stopped. zip failed: {}", strings::strip(&stderr));
-        println!("- The plugin folder is ready: {}", plugin_dir.display());
+        let failure = format!(
+            "Result: stopped. zip failed: {}\n- The plugin folder is ready: {}",
+            strings::strip(&stderr),
+            plugin_dir.display()
+        );
+        progress::result(&failure, false);
         return Ok(1);
     }
     print_ready(&plugin_dir, &zip_path);
@@ -140,19 +145,25 @@ fn quoted(path: &Path) -> String {
 
 fn print_without_zip(plugin_dir: &Path) {
     let folders = ZIPPED.join(" ");
-    println!("Result: the {PLUGIN_NAME} plugin folder is ready, but zip is not installed, so there is no zip to upload.");
-    println!("- Folder: {}", plugin_dir.display());
-    println!("Next: install zip, then run `cd {} && zip -q -r -X ../{PLUGIN_NAME}.zip {folders}`.", quoted(plugin_dir));
+    let lines = [
+        format!("Result: the {PLUGIN_NAME} plugin folder is ready, but zip is not installed, so there is no zip to upload."),
+        format!("- Folder: {}", plugin_dir.display()),
+        format!("Next: install zip, then run `cd {} && zip -q -r -X ../{PLUGIN_NAME}.zip {folders}`.", quoted(plugin_dir)),
+    ];
+    progress::result(&lines.join("\n"), false);
 }
 
 fn print_ready(plugin_dir: &Path, zip_path: &Path) {
     let skills = assets::names(&assets::SKILLS).join(", ");
     let agents = assets::names(&assets::AGENTS).join(", ");
-    println!("Result: the {PLUGIN_NAME} plugin for Cowork is ready: {}", zip_path.display());
-    println!("- It sends the claude-shield rules from the first command of each Cowork conversation and blocks nothing.");
-    println!("- Skills: {skills}. Agents: {agents}.");
-    println!("- Folder: {}", plugin_dir.display());
-    println!("- Silent where the claude-shield install runs, so the rules never arrive twice.");
-    println!("Next: in the Claude app, open Customize, then Plugins, then Add, then Upload plugin, and pick the zip.");
-    println!("After each claude-shield update, run this again and upload the new zip.");
+    let lines = [
+        format!("Result: the {PLUGIN_NAME} plugin for Cowork is ready: {}", zip_path.display()),
+        "- It sends the claude-shield rules from the first command of each Cowork conversation and blocks nothing.".to_string(),
+        format!("- Skills: {skills}. Agents: {agents}."),
+        format!("- Folder: {}", plugin_dir.display()),
+        "- Silent where the claude-shield install runs, so the rules never arrive twice.".to_string(),
+        "Next: in the Claude app, open Customize, then Plugins, then Add, then Upload plugin, and pick the zip.".to_string(),
+        "After each claude-shield update, run this again and upload the new zip.".to_string(),
+    ];
+    progress::result(&lines.join("\n"), true);
 }

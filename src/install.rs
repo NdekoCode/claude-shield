@@ -16,11 +16,13 @@ use serde_json::{json, Map, Value};
 use crate::error::Result;
 use crate::jsonio::{read_json_or, write_json_atomic};
 use crate::tools::{self, Attempt, Captured, Stdin};
-use crate::{assets, config, fail, hints, json_value, paths, settings_file, strings, system};
+use crate::{assets, config, fail, hints, json_value, paths, progress, settings_file, strings, system};
 
 pub const BUILD_TIMEOUT_SECONDS: u64 = 600;
 const GIT_PULL_TIMEOUT_SECONDS: u64 = 120;
-const NO_TERMINAL_TOOLS: &str = "Companion tools: not added, there is no terminal to ask. To add them, run the install again with --with-tools.";
+const NO_TERMINAL_TEXT: &str = "not added, there is no terminal to ask";
+const NO_TERMINAL_HINT: &str = "To add them, run the install again with --with-tools";
+const HOOK_EVENTS: &str = "SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PreCompact";
 
 pub const SHELL_FUNCTION: &str = r#"# claude-shield: `claude "a task in words"` runs a multi-session `claude-shield run`.
 # `claude` alone, `claude <subcommand>`, flags, and `claude --no-shield ...` behave as before.
@@ -38,10 +40,11 @@ claude() {
 }
 "#;
 
-const TOOL_UPGRADES: [(&str, &[&str]); 2] = [
-    ("graphify", &["uv", "tool", "upgrade", "graphifyy"]),
-    ("caveman", &["npm", "install", "-g", "@caveman-ai/cli@latest"]),
+const TOOL_UPGRADES: [(&tools::Tool, &[&str]); 2] = [
+    (&tools::TOOLS[1], &["uv", "tool", "upgrade", "graphifyy"]),
+    (&tools::TOOLS[2], &["npm", "install", "-g", "@caveman-ai/cli@latest"]),
 ];
+const UPDATE_HINT: &str = "Open a new Claude session to use the new version.";
 
 fn is_named_part(part: &&[u8]) -> bool {
     let is_empty = part.is_empty();
@@ -445,58 +448,160 @@ pub fn install(source: Option<&Path>, tools: ToolChoice, profile_name: Option<&s
     }
     write_manifest(manifest)?;
     let rtk_hook_present = settings_file::has_rtk_hook(&current);
-    let tool_lines = match tools {
-        ToolChoice::Skip => vec!["Companion tools: skipped (--no-tools).".to_string()],
-        ToolChoice::NoTerminal => vec![NO_TERMINAL_TOOLS.to_string()],
-        ToolChoice::All => tools::ensure_tools(&config, rtk_hook_present, &mut |_| true)?,
-        ToolChoice::Ask => tools::ensure_tools(&config, rtk_hook_present, &mut crate::cli::ask_yes)?,
+    let tool_report = match tools {
+        ToolChoice::Skip => ToolReport::Skipped,
+        ToolChoice::NoTerminal => ToolReport::NoTerminal,
+        ToolChoice::All => ToolReport::Lines(tools::ensure_tools(&config, rtk_hook_present, &mut |_| true)?),
+        ToolChoice::Ask => ToolReport::Lines(tools::ensure_tools(&config, rtk_hook_present, &mut crate::cli::ask_yes)?),
     };
     let binary = install_binary()?;
     install_assets()?;
     // Read again: `rtk init --global` may have added its hook to settings.json meanwhile.
     let settings = settings_file::load(&paths::settings_path())?;
     let rtk_filters = settings_file::has_rtk_hook(&settings);
-    let summary = update_settings(settings, &config, force_profile, &binary)?;
+    let settings_summary = update_settings(settings, &config, force_profile, &binary)?;
     let path_warning = link_bin(&binary)?;
     let old_app = remove_old_app()?;
-    let version = paths::version();
-    let mut lines = vec![format!("Result: claude-shield {version} is installed. Open a new Claude session to use it.")];
+    let mut warnings = Vec::new();
     if let Some(warning) = path_warning {
-        lines.push(format!("Warning: {warning}"));
+        warnings.push(warning);
     }
     if let Some(warning) = hints::claude_install_warning() {
-        lines.push(format!("Warning: {warning}"));
+        warnings.push(warning);
     }
-    lines.push(format!("- Settings backup: {}", summary.backup.display()));
-    lines.push("- Hooks: SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure, PreCompact.".to_string());
-    lines.push(format!("- Program: {}.", binary.display()));
-    if let Some(app) = old_app {
-        lines.push(format!("- Old install removed: {}.", app.display()));
-    }
-    if summary.noise_guard {
-        lines.push("- Noisy-command guard: on (PreToolUse on Bash).".to_string());
-    } else if rtk_filters {
-        lines.push("- Noisy-command guard: off, rtk already filters command output.".to_string());
-    } else {
-        lines.push("- Noisy-command guard: off, as guards.noise_guard in config.json says.".to_string());
-    }
-    if summary.changed_keys.is_empty() {
-        lines.push("- Settings: your existing values were kept.".to_string());
-    } else {
-        let joined = summary.changed_keys.join(", ");
-        lines.push(format!("- Settings set by claude-shield: {joined}."));
-    }
-    let skills = assets::names(&assets::SKILLS).join(", ");
-    let agents = assets::names(&assets::AGENTS).join(", ");
     let profile = json_value::item(&config, "profile")?;
     let profile = json_value::text_of(profile);
-    lines.push(format!("- Profile: {profile}. Skills: {skills}. Agents: {agents}."));
-    for line in tool_lines {
-        lines.push(format!("- {line}"));
-    }
-    lines.push("Next: run `claude-shield doctor` to check everything.".to_string());
-    println!("{}", lines.join("\n"));
+    let installed = Installed { binary, settings: settings_summary, rtk_filters, old_app, warnings, profile, tools: tool_report };
+    let plain = installed.plain();
+    let summary = installed.summary();
+    progress::summary(&plain, &summary);
     Ok(0)
+}
+
+/// What an install did, for its report.
+struct Installed {
+    binary: PathBuf,
+    settings: SettingsSummary,
+    rtk_filters: bool,
+    old_app: Option<PathBuf>,
+    warnings: Vec<String>,
+    profile: String,
+    tools: ToolReport,
+}
+
+impl Installed {
+    /// The report printed outside the rail.
+    fn plain(&self) -> String {
+        let version = paths::version();
+        let mut lines = vec![format!("Result: claude-shield {version} is installed. Open a new Claude session to use it.")];
+        for warning in &self.warnings {
+            lines.push(format!("Warning: {warning}"));
+        }
+        lines.push(format!("- Settings backup: {}", self.settings.backup.display()));
+        lines.push(format!("- Hooks: {HOOK_EVENTS}."));
+        lines.push(format!("- Program: {}.", self.binary.display()));
+        if let Some(app) = &self.old_app {
+            lines.push(format!("- Old install removed: {}.", app.display()));
+        }
+        lines.push(format!("- Noisy-command guard: {}.", self.noise_guard()));
+        if self.settings.changed_keys.is_empty() {
+            lines.push("- Settings: your existing values were kept.".to_string());
+        } else {
+            let joined = self.settings.changed_keys.join(", ");
+            lines.push(format!("- Settings set by claude-shield: {joined}."));
+        }
+        let skills = skill_names();
+        let agents = agent_names();
+        lines.push(format!("- Profile: {}. Skills: {skills}. Agents: {agents}.", self.profile));
+        for line in self.tools.plain_lines() {
+            lines.push(format!("- {line}"));
+        }
+        lines.push("Next: run `claude-shield doctor` to check everything.".to_string());
+        lines.join("\n")
+    }
+
+    /// The same on the rail: the program with what it set up under it, then one item per tool.
+    fn summary(&self) -> progress::Summary {
+        let backup = paths::tilde(&self.settings.backup);
+        let mut lines = vec![
+            progress::Line::labeled("profile", &self.profile),
+            progress::Line::labeled("skills", &skill_names()),
+            progress::Line::labeled("agents", &agent_names()),
+            progress::Line::labeled("hooks", HOOK_EVENTS),
+            progress::Line::labeled("settings", &self.settings_text()),
+            progress::Line::labeled("backup", &backup),
+            progress::Line::labeled("noise guard", self.noise_guard()),
+        ];
+        if let Some(app) = &self.old_app {
+            let removed = format!("{} (old install)", paths::tilde(app));
+            lines.push(progress::Line::labeled("removed", &removed));
+        }
+        let name = paths::tilde(&self.binary);
+        let program = progress::Item { icon: None, state: progress::State::Done, name, detail: String::new(), lines };
+        let mut items = vec![program];
+        items.extend(self.tools.items());
+        let title = format!("Installed claude-shield {}", paths::version());
+        let hint = "Open a new Claude session to use it. To check it: claude-shield doctor".to_string();
+        let warnings = self.warnings.iter().map(|warning| paths::tilde_text(warning)).collect();
+        progress::Summary { title, items, warnings, hint }
+    }
+
+    fn noise_guard(&self) -> &'static str {
+        if self.settings.noise_guard {
+            return "on (PreToolUse on Bash)";
+        }
+        if self.rtk_filters {
+            return "off, rtk already filters command output";
+        }
+        "off, as guards.noise_guard in config.json says"
+    }
+
+    fn settings_text(&self) -> String {
+        if self.settings.changed_keys.is_empty() {
+            return "your existing values were kept".to_string();
+        }
+        let joined = self.settings.changed_keys.join(", ");
+        format!("set {joined}")
+    }
+}
+
+fn skill_names() -> String {
+    assets::names(&assets::SKILLS).join(", ")
+}
+
+fn agent_names() -> String {
+    assets::names(&assets::AGENTS).join(", ")
+}
+
+/// The companion tools' part of an install report.
+enum ToolReport {
+    Skipped,
+    NoTerminal,
+    Lines(Vec<tools::ToolLine>),
+}
+
+impl ToolReport {
+    fn plain_lines(&self) -> Vec<String> {
+        match self {
+            ToolReport::Skipped => vec!["Companion tools: skipped (--no-tools).".to_string()],
+            ToolReport::NoTerminal => vec![format!("Companion tools: {NO_TERMINAL_TEXT}. {NO_TERMINAL_HINT}.")],
+            ToolReport::Lines(lines) => lines.iter().map(tools::ToolLine::plain).collect(),
+        }
+    }
+
+    fn items(&self) -> Vec<progress::Item> {
+        match self {
+            ToolReport::Skipped => vec![companion_item("skipped (--no-tools)", None)],
+            ToolReport::NoTerminal => vec![companion_item(NO_TERMINAL_TEXT, Some(NO_TERMINAL_HINT))],
+            ToolReport::Lines(lines) => tools::summary_items(lines),
+        }
+    }
+}
+
+fn companion_item(detail: &str, hint: Option<&str>) -> progress::Item {
+    let lines = hint.map(progress::Line::note).into_iter().collect();
+    let name = "companion tools".to_string();
+    progress::Item { icon: None, state: progress::State::Off, name, detail: detail.to_string(), lines }
 }
 
 fn is_empty_object(value: Option<&Value>) -> bool {
@@ -532,29 +637,87 @@ pub fn uninstall(purge: bool) -> Result<i32> {
     if system::exists(&manifest_path) {
         fs::remove_file(&manifest_path)?;
     }
-    let mut lines = vec!["Result: claude-shield is removed from Claude Code.".to_string()];
-    if !restored.is_empty() {
-        let restored_list = restored.join(", ");
-        lines.push(format!("- Settings put back to your values: {restored_list}."));
-    }
-    for line in tools::removal_lines()? {
-        lines.push(format!("- {line}"));
-    }
-    lines.push("- Project folders named .claude-shield/ were left in place (they hold your plans and decisions).".to_string());
+    let removals = tools::removals()?;
     let shield_home = paths::shield_home();
     if purge {
         system::remove_tree_ignoring_errors(&shield_home);
-        lines.push(format!("- {} deleted (config, backups, state, savings history).", shield_home.display()));
-    } else {
-        lines.push(format!("- Config, settings backups and the savings history kept in {}. Use --purge to delete them.", shield_home.display()));
     }
-    println!("{}", lines.join("\n"));
+    let removed = Removed { restored, removals, shield_home, purge };
+    progress::summary(&removed.plain(), &removed.summary());
     Ok(0)
 }
 
-fn git_pull(source: &Path) -> Result<String> {
+/// What an uninstall did, for its report.
+struct Removed {
+    restored: Vec<String>,
+    removals: Vec<(&'static tools::Tool, String)>,
+    shield_home: PathBuf,
+    purge: bool,
+}
+
+impl Removed {
+    fn plain(&self) -> String {
+        let mut lines = vec!["Result: claude-shield is removed from Claude Code.".to_string()];
+        if !self.restored.is_empty() {
+            let restored_list = self.restored.join(", ");
+            lines.push(format!("- Settings put back to your values: {restored_list}."));
+        }
+        for (tool, removal) in &self.removals {
+            lines.push(format!("- {}", tools::removal_line(tool, removal)));
+        }
+        lines.push("- Project folders named .claude-shield/ were left in place (they hold your plans and decisions).".to_string());
+        let home = self.shield_home.display();
+        if self.purge {
+            lines.push(format!("- {home} deleted (config, backups, state, savings history)."));
+        } else {
+            lines.push(format!("- Config, settings backups and the savings history kept in {home}. Use --purge to delete them."));
+        }
+        lines.join("\n")
+    }
+
+    /// The same on the rail: what left Claude Code, what stays, then each tool that stays.
+    fn summary(&self) -> progress::Summary {
+        let mut removed_lines = Vec::new();
+        if !self.restored.is_empty() {
+            let restored_list = self.restored.join(", ");
+            removed_lines.push(progress::Line::labeled("settings put back", &restored_list));
+        }
+        let removed = progress::Item {
+            icon: None,
+            state: progress::State::Done,
+            name: "hooks, skills, agents and program".to_string(),
+            detail: "removed".to_string(),
+            lines: removed_lines,
+        };
+        let home = paths::tilde(&self.shield_home);
+        let home_item = if self.purge {
+            plain_item(progress::State::Done, &home, "deleted", "config, backups, state, savings history")
+        } else {
+            plain_item(progress::State::Off, &home, "kept", "config, settings backups and the savings history; --purge deletes them")
+        };
+        let projects = plain_item(progress::State::Off, ".claude-shield/ in your projects", "kept", "they hold your plans and decisions");
+        let mut items = vec![removed, home_item, projects];
+        for (tool, removal) in &self.removals {
+            let hint = format!("To remove it: {removal}");
+            let lines = vec![progress::Line::note(&hint)];
+            let item = progress::Item { icon: Some(tool.icon), state: progress::State::Off, name: tool.name.to_string(), detail: "stays installed".to_string(), lines };
+            items.push(item);
+        }
+        let title = "Removed claude-shield".to_string();
+        let hint = "New Claude sessions start without claude-shield.".to_string();
+        progress::Summary { title, items, warnings: Vec::new(), hint }
+    }
+}
+
+fn plain_item(state: progress::State, name: &str, detail: &str, note: &str) -> progress::Item {
+    let lines = vec![progress::Line::note(note)];
+    progress::Item { icon: None, state, name: name.to_string(), detail: detail.to_string(), lines }
+}
+
+/// None when the pull worked, otherwise why the build uses the files as they are.
+fn git_pull(source: &Path) -> Result<Option<String>> {
     if !system::exists(&source.join(".git")) {
-        return Ok("Source folder is not a git checkout: building from its current files.".to_string());
+        return Ok(Some("Source folder is not a git checkout: building from its current files.".to_string()));
     }
     let argv = [
         OsStr::new("git"),
@@ -567,14 +730,14 @@ fn git_pull(source: &Path) -> Result<String> {
     let attempt = tools::run_captured(&argv, Stdin::Inherit, Some(GIT_PULL_TIMEOUT_SECONDS))?;
     let captured = match attempt {
         Ok(captured) => captured,
-        Err(error) => return Ok(format!("git pull failed ({error}): building from its current files.")),
+        Err(error) => return Ok(Some(format!("git pull failed ({error}): building from its current files."))),
     };
     if captured.returncode != 0 {
         let output = strings::strip(stderr_or_stdout(&captured));
         let detail = strings::take_chars(output, 300);
-        return Ok(format!("git pull failed ({detail}): building from its current files."));
+        return Ok(Some(format!("git pull failed ({detail}): building from its current files.")));
     }
-    Ok("Source updated with git pull.".to_string())
+    Ok(None)
 }
 
 enum Build {
@@ -582,10 +745,19 @@ enum Build {
     Failed(String),
 }
 
+/// On an error, the drop of the spinner erases it before the error is printed.
 fn build_checkout(cargo: &Path, checkout: &Path) -> Result<Build> {
+    let plain_line = "Building claude-shield with cargo, the first time takes a minute or two...";
+    let wait = progress::task(plain_line, "Building claude-shield with cargo", "Built claude-shield with cargo");
+    let build = built_checkout(cargo, checkout)?;
+    let succeeded = matches!(build, Build::Done(_));
+    wait.done(succeeded);
+    Ok(build)
+}
+
+fn built_checkout(cargo: &Path, checkout: &Path) -> Result<Build> {
     let cargo_manifest = checkout.join("Cargo.toml");
     let target_dir = checkout.join("target");
-    println!("Building claude-shield with cargo, the first time takes a minute or two...");
     let attempt = cargo_build(cargo, &cargo_manifest, &target_dir)?;
     let captured = match attempt {
         Ok(captured) => captured,
@@ -614,27 +786,41 @@ fn install_with(program: &Path, checkout: &Path) -> Result<i32> {
         OsStr::new("--source"),
         checkout.as_os_str(),
     ];
-    let attempt = tools::run_captured(&argv, Stdin::Null, None)?;
+    // With the rail open, a version that knows the variable draws its own result on it.
+    let columns = progress::rail_columns();
+    let mut variables = Vec::new();
+    if let Some(columns) = columns {
+        variables.push((progress::RAIL_COLUMNS_VARIABLE, columns.to_string()));
+    }
+    let attempt = tools::run_captured_with(&argv, Stdin::Null, None, &variables)?;
     let captured = attempt?;
-    print!("{}", captured.stdout);
+    let plain = captured.stdout.starts_with("Result:");
+    let drawn = columns.is_some() && !plain;
+    if drawn {
+        progress::drawn_elsewhere(&captured.stdout, UPDATE_HINT);
+    } else {
+        progress::report_output(&captured.stdout);
+    }
     if captured.returncode != 0 {
-        print!("{}", captured.stderr);
+        progress::report_output(&captured.stderr);
     }
     Ok(captured.returncode)
 }
 
 /// Upgrades graphify and caveman when they are installed, through the package manager that
 /// installs them, then says where rtk stands: it is never updated here (tools::rtk_update_line).
-fn upgrade_tools() -> Result<Vec<String>> {
+fn upgrade_tools() -> Result<Vec<tools::ToolLine>> {
     let mut lines = Vec::new();
-    for (name, command) in TOOL_UPGRADES {
+    for (tool, command) in TOOL_UPGRADES {
+        let name = tool.name;
         if system::which(name).is_none() {
-            lines.push(format!("{name}: not installed, skipped."));
+            lines.push(tools::ToolLine::new(tool, progress::State::Off, "not installed, skipped"));
             continue;
         }
         let program = command[0];
         if system::which(program).is_none() {
-            lines.push(format!("{name}: `{program}` not found, update it by hand."));
+            let text = format!("`{program}` not found, update it by hand");
+            lines.push(tools::ToolLine::new(tool, progress::State::Attention, &text));
             continue;
         }
         let argv: Vec<&OsStr> = command.iter().map(OsStr::new).collect();
@@ -642,19 +828,21 @@ fn upgrade_tools() -> Result<Vec<String>> {
         let captured = match attempt {
             Ok(captured) => captured,
             Err(error) => {
-                lines.push(format!("{name}: update failed ({error})."));
+                let text = format!("update failed ({error})");
+                lines.push(tools::ToolLine::new(tool, progress::State::Failed, &text));
                 continue;
             }
         };
         if captured.returncode == 0 {
-            lines.push(format!("{name}: up to date."));
+            lines.push(tools::ToolLine::new(tool, progress::State::Done, "up to date"));
         } else {
             let joined = command.join(" ");
-            lines.push(format!("{name}: update failed, see `{joined}`."));
+            let text = format!("update failed, see `{joined}`");
+            lines.push(tools::ToolLine::new(tool, progress::State::Failed, &text));
         }
     }
     match system::which("rtk") {
-        None => lines.push("rtk: not installed, skipped.".to_string()),
+        None => lines.push(tools::ToolLine::new(&tools::TOOLS[0], progress::State::Off, "not installed, skipped")),
         Some(found) => lines.push(tools::rtk_update_line(&found)?),
     }
     Ok(lines)
@@ -677,35 +865,40 @@ fn recorded_checkout(manifest: &Map<String, Value>) -> Option<PathBuf> {
 /// installed program as it was.
 pub fn update(with_tools: bool) -> Result<i32> {
     if !system::exists(&paths::manifest_path()) {
-        println!("Result: no install found. Run ./install.sh from a claude-shield checkout first.");
+        progress::refusal("Result: no install found. Run ./install.sh from a claude-shield checkout first.");
         return Ok(1);
     }
     let manifest = read_manifest();
     let Some(checkout) = recorded_checkout(&manifest) else {
-        println!("Result: this install has no checkout to update from. Run ./install.sh from a new claude-shield checkout.");
+        progress::refusal("Result: this install has no checkout to update from. Run ./install.sh from a new claude-shield checkout.");
         return Ok(1);
     };
     let Some(cargo) = system::which("cargo") else {
-        println!(
-            "Result: cargo is not installed, so the update cannot be built. Install Rust from https://rustup.rs, then run `claude-shield update` again."
+        progress::refusal(
+            "Result: cargo is not installed, so the update cannot be built. Install Rust from https://rustup.rs, then run `claude-shield update` again.",
         );
         return Ok(1);
     };
-    let pull_note = git_pull(&checkout)?;
-    println!("{pull_note}");
+    match git_pull(&checkout)? {
+        None => progress::step("Source updated with git pull."),
+        Some(problem) => progress::warn(&problem),
+    }
     let build = build_checkout(&cargo, &checkout)?;
     let program = match build {
         Build::Done(program) => program,
         Build::Failed(reason) => {
-            println!("Result: the build failed ({reason}). Your installed claude-shield did not change.");
+            progress::refusal(&format!("Result: the build failed ({reason}). Your installed claude-shield did not change."));
             return Ok(1);
         }
     };
     let code = install_with(&program, &checkout)?;
     if with_tools {
-        for line in upgrade_tools()? {
-            println!("- {line}");
-        }
+        let lines = upgrade_tools()?;
+        let plain: Vec<String> = lines.iter().map(|line| format!("- {}", line.plain())).collect();
+        let items = tools::summary_items(&lines);
+        let title = "Companion tools".to_string();
+        let summary = progress::Summary { title, items, warnings: Vec::new(), hint: UPDATE_HINT.to_string() };
+        progress::summary(&plain.join("\n"), &summary);
     }
     Ok(code)
 }

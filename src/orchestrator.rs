@@ -22,7 +22,9 @@ use crate::config::active_profile;
 use crate::error::{Error, Result};
 use crate::jsonio::{inline_json, read_json_or, write_json_atomic};
 use crate::memory::{PlanStep, StepLevel};
+use crate::progress;
 use crate::savings::{self, Estimate, ModelUsage, RunCall};
+use crate::stream::{self, Stream};
 use crate::window;
 use crate::{assets, fail, hints, json_value, memory, numeric, paths, project, settings_file, strings, system, tools, transcript};
 
@@ -400,6 +402,8 @@ impl Request {
 
 struct Completed {
     status: ExitStatus,
+    result: Option<Map<String, Value>>,
+    /// stdout without its events.
     stdout: String,
     stderr: String,
 }
@@ -467,18 +471,6 @@ fn skill_body(name: &str) -> Result<String> {
     let end = 3 + found;
     let body = &text[end + 4..];
     Ok(body.trim_start_matches('\n').to_string())
-}
-
-fn last_json_line(text: &str) -> Option<Value> {
-    for line in strings::splitlines(text).into_iter().rev() {
-        if !line.starts_with('{') {
-            continue;
-        }
-        if let Ok(data) = serde_json::from_str::<Value>(line) {
-            return Some(data);
-        }
-    }
-    None
 }
 
 /// In plan mode, an alias Claude Code would swap for another model becomes an id, so the asked
@@ -561,21 +553,6 @@ fn model_switch_warning(phase: &str, asked: &str, ran: &[ModelUsage]) -> Option<
     let names: Vec<&str> = ran.iter().map(|usage| usage.model.as_str()).collect();
     let ran_text = names.join(", ");
     Some(format!("Warning: the {phase} step asked for {asked} but Claude Code ran {ran_text}; its cost is that model's."))
-}
-
-fn parse_result(stdout: &str) -> Option<Map<String, Value>> {
-    let stripped = strings::strip(stdout);
-    if stripped.is_empty() {
-        return None;
-    }
-    let data = match serde_json::from_str::<Value>(stripped) {
-        Ok(data) => Some(data),
-        Err(_) => last_json_line(stripped),
-    };
-    match data {
-        Some(Value::Object(map)) => Some(map),
-        _ => None,
-    }
 }
 
 fn kilo_tokens(tokens: i64) -> String {
@@ -662,6 +639,28 @@ fn feed(stdin: Option<ChildStdin>, text: String) -> JoinHandle<()> {
     })
 }
 
+/// Each event that says what the session does goes to the progress line while it runs.
+fn read_stream<R: Read + Send + 'static>(pipe: Option<R>, root: PathBuf) -> JoinHandle<io::Result<Stream>> {
+    thread::spawn(move || {
+        let Some(pipe) = pipe else {
+            return Ok(Stream::default());
+        };
+        let show = |event: &Map<String, Value>| {
+            if let Some(text) = stream::activity(event, &root) {
+                progress::activity(&text);
+            }
+        };
+        stream::read(pipe, show)
+    })
+}
+
+fn streamed(reader: JoinHandle<io::Result<Stream>>) -> Result<Stream> {
+    let Ok(read) = reader.join() else {
+        fail!("the claude output reader panicked");
+    };
+    Ok(read?)
+}
+
 fn decoded(reader: JoinHandle<io::Result<Vec<u8>>>) -> Result<String> {
     let Ok(read) = reader.join() else {
         fail!("the claude output reader panicked");
@@ -685,15 +684,15 @@ fn run_child(program: &Path, args: &[String], cwd: &Path, stdin_text: &str) -> R
         }
     };
     let writer = feed(child.stdin.take(), stdin_text.to_string());
-    let stdout = drain(child.stdout.take());
+    let stdout = read_stream(child.stdout.take(), cwd.to_path_buf());
     let stderr = drain(child.stderr.take());
     let waited = child.wait();
     CHILD_PID.store(0, Ordering::SeqCst);
     let status = waited?;
     let _ = writer.join();
-    let stdout = decoded(stdout)?;
+    let stream = streamed(stdout)?;
     let stderr = decoded(stderr)?;
-    Ok(Completed { status, stdout, stderr })
+    Ok(Completed { status, result: stream.result, stdout: stream.other, stderr })
 }
 
 fn failure_text(completed: &Completed) -> String {
@@ -1010,7 +1009,7 @@ pub fn run_epic(root: PathBuf, config: Value, yes: bool) -> Result<i32> {
     for (index, task) in open_tasks.iter().enumerate() {
         let number = index + 1;
         let label = format!("Task {number} of {total}");
-        epic.say(&format!("{label}: {task}"));
+        progress::step(&format!("{label}: {task}"));
         let mut worker = Orchestrator::new(root.clone(), config.clone());
         worker.epic_task = Some(label);
         let code = worker.run_epic_task(task, yes)?;
@@ -1020,12 +1019,13 @@ pub fn run_epic(root: PathBuf, config: Value, yes: bool) -> Result<i32> {
             TaskEnd::Green => {}
             TaskEnd::Red => {
                 epic.say(&stopped);
-                epic.say(EPIC_RED_RESTART);
+                // Through next, so on the rail it replaces the task's own "Next:" at the end.
+                progress::next(EPIC_RED_RESTART);
                 return Ok(EXIT_NEEDS_USER);
             }
             TaskEnd::Open => {
                 epic.say(&stopped);
-                epic.say(EPIC_RESTART);
+                progress::next(EPIC_RESTART);
                 return Ok(code);
             }
         }
@@ -1120,7 +1120,7 @@ impl Orchestrator {
     }
 
     fn say(&self, text: &str) {
-        println!("{text}");
+        progress::say(text);
     }
 
     /// Child sessions also get the full set of shield hooks when claude-shield is not installed.
@@ -1163,8 +1163,11 @@ impl Orchestrator {
             argument_text(&request.effort, "the effort of this step in config.json")?,
             "--permission-mode".to_string(),
             mode_text,
+            // Events as they happen, so the run can show what the session is doing.
             "--output-format".to_string(),
-            "json".to_string(),
+            "stream-json".to_string(),
+            // Claude Code refuses stream-json in print mode without it.
+            "--verbose".to_string(),
             "--exclude-dynamic-system-prompt-sections".to_string(),
             "--settings".to_string(),
             settings,
@@ -1198,10 +1201,13 @@ impl Orchestrator {
         let settings = self.headless_settings()?;
         let model_text = json_value::text_of(&request.model);
         let effort_text = json_value::text_of(&request.effort);
-        self.say(&format!("- {}: {model_text}, effort {effort_text}...", request.phase));
+        let label = format!("{}: {model_text}, effort {effort_text}", request.phase);
+        let wait = progress::session(&label);
         let args = self.claude_arguments(&request, &mode, settings)?;
-        let completed = run_child(&claude, &args, &self.root, &request.stdin_text)?;
-        let Some(data) = parse_result(&completed.stdout) else {
+        // On an error, the drop of `wait` erases its frame before the error is printed.
+        let mut completed = run_child(&claude, &args, &self.root, &request.stdin_text)?;
+        let Some(data) = completed.result.take() else {
+            wait.done(false);
             let text = failure_text(&completed);
             let result = Call {
                 phase: request.phase,
@@ -1220,6 +1226,7 @@ impl Orchestrator {
         };
         let reported_error = data.get("is_error") == Some(&Value::Bool(true));
         let failed = reported_error || !completed.status.success();
+        wait.done(!failed);
         let text = json_value::field_text_or(data.get("result"), "");
         let session_id = json_value::field_text_or(data.get("session_id"), "");
         let reported = Spend::of_result(&data);
@@ -1229,7 +1236,7 @@ impl Orchestrator {
         let models = self.own_models(&request, &reported_models);
         self.session_models.insert(session_id.clone(), reported_models);
         if let Some(warning) = model_switch_warning(&request.phase, &model_text, &models) {
-            self.say(&warning);
+            progress::warn(&warning);
         }
         let turns_value = data.get("num_turns").and_then(Value::as_i64);
         let num_turns = turns_value.unwrap_or(0);
@@ -1342,7 +1349,7 @@ impl Orchestrator {
             self.say("Small task: quick mode, no plan. Use --plan to force a plan.");
             return self.quick(task);
         }
-        self.say(&format!("Plan: {task}"));
+        progress::step(&format!("Plan: {task}"));
         let plan_call = self.plan(task)?;
         if !plan_call.ok {
             return self.fail(&plan_call);
@@ -1359,7 +1366,7 @@ impl Orchestrator {
         if !approved {
             self.save_run_log("plan-only")?;
             self.say("Plan kept in .claude-shield/PLAN.md.");
-            self.say("Next: build it later with `claude-shield go`.");
+            progress::next("Next: build it later with `claude-shield go`.");
             return Ok(EXIT_STOPPED);
         }
         self.build(task, EXEC_PROMPT)
@@ -1387,7 +1394,7 @@ impl Orchestrator {
         let review_call = self.call(request)?;
         if !review_call.ok {
             let shown = strings::take_chars(&review_call.text, PLAN_REVIEW_WARNING_CHARS);
-            self.say(&format!("Warning: the plan review failed ({shown}). Continuing without it."));
+            progress::warn(&format!("Warning: the plan review failed ({shown}). Continuing without it."));
         }
         Ok(())
     }
@@ -1514,7 +1521,7 @@ impl Orchestrator {
             if plan_marked {
                 let model_name = argument_text(&model, STEP_MODEL)?;
                 let line = session_line(number, &model_name, repair, &steps, level);
-                self.say(&line);
+                progress::step(&line);
                 if bounded {
                     let bound = bound_line(&model_name, &steps, level);
                     session_prompt = format!("{prompt}\n{bound}");
@@ -1528,7 +1535,10 @@ impl Orchestrator {
                 return self.fail(&last);
             }
             if let Some(build_checks) = &mut build_checks {
-                checks = build_checks.after_session(TEST_TIMEOUT, |check| self.say(&check.line))?;
+                let spinner = progress::tests();
+                let tested = build_checks.after_session(TEST_TIMEOUT, |check| self.say(&check.line));
+                drop(spinner);
+                checks = tested?;
             }
             self.refresh_code_map()?;
             let after = memory::mtime(&handoff);
@@ -1554,7 +1564,7 @@ impl Orchestrator {
             }
             if said_done {
                 if still_open > 0 {
-                    self.say(&format!("Warning: {still_open} steps are still unticked in .claude-shield/PLAN.md."));
+                    progress::warn(&format!("Warning: {still_open} steps are still unticked in .claude-shield/PLAN.md."));
                 }
                 let tests_fail = any_failed(&checks);
                 let repairs_left = repairs < MAX_REPAIRS;
@@ -1585,7 +1595,7 @@ impl Orchestrator {
             self.say(&resume_hint(&last.session_id));
             return Ok(EXIT_NEEDS_USER);
         }
-        self.say(&format!("Stopped after {limit} build sessions, the limit in config (run.max_rotations)."));
+        progress::error(&format!("Stopped after {limit} build sessions, the limit in config (run.max_rotations)."));
         self.save_run_log("rotation-limit")?;
         self.say(&resume_hint(&last_session_id));
         Ok(EXIT_NEEDS_USER)
@@ -1666,7 +1676,7 @@ impl Orchestrator {
         self.say(&self.totals());
         self.save_run_log("done")?;
         self.report_savings();
-        self.say(WRAP_UP_NEXT);
+        progress::next(WRAP_UP_NEXT);
         Ok(EXIT_OK)
     }
 
@@ -1771,7 +1781,7 @@ impl Orchestrator {
     }
 
     fn fail(&self, call: &Call) -> Result<i32> {
-        self.say(&format!("Stopped: the {} step failed.", call.phase));
+        progress::error(&format!("Stopped: the {} step failed.", call.phase));
         let stripped = strings::strip(&call.text);
         self.say(strings::take_chars(stripped, FAILURE_TEXT_CHARS));
         self.save_run_log("error")?;
@@ -1804,7 +1814,7 @@ impl Orchestrator {
         let plan = memory::file(&self.root, memory::PLAN);
         if !system::exists(&plan) {
             self.say("No plan found: .claude-shield/PLAN.md is missing.");
-            self.say("Next: start with `claude-shield run \"<task>\"`.");
+            progress::next("Next: start with `claude-shield run \"<task>\"`.");
             return Ok(EXIT_ERROR);
         }
         let task = memory::plan_title(&self.root)?;
@@ -1857,7 +1867,10 @@ impl Orchestrator {
         self.say("Its plan is done: testing it before closing it.");
         let mut lines = Vec::new();
         if self.run_switch("tests_between_sessions", true)? {
-            lines = checks::test_uncommitted_repos(&self.root, TEST_TIMEOUT)?;
+            let spinner = progress::tests();
+            let tested = checks::test_uncommitted_repos(&self.root, TEST_TIMEOUT);
+            drop(spinner);
+            lines = tested?;
         }
         if any_failed(&lines) {
             self.say(&line_texts(&lines).join("\n"));
@@ -1883,7 +1896,7 @@ impl Orchestrator {
         }
         self.show_decisions()?;
         self.say(&self.epic_total());
-        self.say(EPIC_NEXT);
+        progress::next(EPIC_NEXT);
         Ok(EXIT_OK)
     }
 
@@ -1908,7 +1921,7 @@ impl Orchestrator {
         self.say(strings::strip(&review));
         self.say("");
         self.say(&self.totals());
-        self.say("Next: fix what matters, then type /ship in Claude to commit, push and open the pull request.");
+        progress::next("Next: fix what matters, then type /ship in Claude to commit, push and open the pull request.");
         Ok(EXIT_OK)
     }
 }

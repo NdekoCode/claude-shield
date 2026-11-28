@@ -583,7 +583,7 @@ fn write_step(folder: &Path, step: &Value) {
     write(&folder.join("stdout"), &format!("{result}\n"));
 }
 
-/// The `--output-format json` result of a step; @CALL@ becomes the call number.
+/// The result event that ends a step's stream-json output; @CALL@ becomes the call number.
 fn fake_result(step: &Value) -> Value {
     let default_usage = json!({"input_tokens": 10, "cache_read_input_tokens": 1000, "output_tokens": 50});
     let mut result = json!({
