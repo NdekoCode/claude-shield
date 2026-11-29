@@ -437,19 +437,28 @@ mod round_trip_test {
     }
 }
 
+/// Copies a program the test then runs with `cp` in its own process: written here, the open file
+/// would pass to a child another test forks meanwhile, and running the copy then fails on Linux
+/// with "Text file busy".
+fn copy_with_cp(from: &Path, to: &Path) {
+    let copied = std::process::Command::new("cp").arg(from).arg(to).status().unwrap();
+    assert!(copied.success(), "cp could not copy {}", from.display());
+}
+
+/// A copy of the test binary in `folder`.
+fn copy_binary_into(folder: &Path) -> PathBuf {
+    fs::create_dir_all(folder).unwrap();
+    let copy = folder.join("claude-shield");
+    copy_with_cp(Path::new(BIN), &copy);
+    copy
+}
+
 mod binary_test {
     use super::*;
 
-    /// The test binary copied out of the checkout, as a downloaded release would sit. `cp` writes
-    /// it in its own process: written here, the open file would pass to a child another test forks
-    /// meanwhile, and running the copy then fails on Linux with "Text file busy".
+    /// The test binary copied out of the checkout, as a downloaded release would sit.
     fn copy_elsewhere(case: &Case) -> PathBuf {
-        let folder = case.sandbox.tmp.join("elsewhere");
-        fs::create_dir_all(&folder).unwrap();
-        let copy = folder.join("claude-shield");
-        let copied = std::process::Command::new("cp").arg(BIN).arg(&copy).status().unwrap();
-        assert!(copied.success(), "cp could not copy the binary");
-        copy
+        copy_binary_into(&case.sandbox.tmp.join("elsewhere"))
     }
 
     /// A SKILL.md without its front matter.
@@ -1217,7 +1226,7 @@ mod script_test {
         fs::create_dir_all(&checkout).unwrap();
         let scripts = Path::new(env!("CARGO_MANIFEST_DIR"));
         for name in ["install.sh", "uninstall.sh"] {
-            fs::copy(scripts.join(name), checkout.join(name)).unwrap();
+            copy_with_cp(&scripts.join(name), &checkout.join(name));
         }
         checkout
     }
@@ -1305,12 +1314,7 @@ mod channel_test {
 
     /// A copy of the test binary in `folder` under the sandbox, as a package manager leaves it.
     fn binary_in(case: &Case, folder: &str) -> PathBuf {
-        let folder = case.sandbox.tmp.join(folder);
-        fs::create_dir_all(&folder).unwrap();
-        let copy = folder.join("claude-shield");
-        fs::copy(BIN, &copy).unwrap();
-        fs::set_permissions(&copy, fs::Permissions::from_mode(0o755)).unwrap();
-        copy
+        copy_binary_into(&case.sandbox.tmp.join(folder))
     }
 
     /// Homebrew's `<prefix>/bin/claude-shield`, a link into the Cellar, as `brew install` makes it.
