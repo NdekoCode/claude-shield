@@ -66,23 +66,32 @@ impl Drop for Typing {
         ROUTE.set(None);
         // Out of the lock first: finishing waits for the keyboard thread.
         let listener = locked(&LISTENER).take();
-        let Some(listener) = listener else {
-            return;
-        };
-        let left = listener.finish();
-        let left = left.trim();
-        if !left.is_empty() {
-            progress::unheard(left);
+        if let Some(listener) = listener {
+            close(listener);
         }
-        progress::typing(false);
     }
 }
 
+/// Stops the listener and puts the terminal back: the text left on its line shows as Not sent,
+/// and the line goes.
+fn close(listener: Listener) {
+    let left = listener.finish();
+    let left = left.trim();
+    if !left.is_empty() {
+        progress::unheard(left);
+    }
+    progress::typing(false);
+}
+
 /// Whether the typing line listens, starting it when the run holds its `Typing` and none runs
-/// yet: a run that started in the background gets its line once it comes to the front.
+/// yet: a run that started in the background gets its line once it comes to the front, and a
+/// listener whose thread ended by itself gets replaced.
 pub fn listen() -> bool {
     if !ARMED.load(Ordering::SeqCst) {
         return false;
+    }
+    if let Some(stopped) = take_stopped() {
+        close(stopped);
     }
     let mut listener = locked(&LISTENER);
     if listener.is_some() {
@@ -97,6 +106,15 @@ pub fn listen() -> bool {
         progress::typing(true);
     }
     started
+}
+
+fn take_stopped() -> Option<Listener> {
+    let mut listener = locked(&LISTENER);
+    let stopped = listener.as_ref().is_some_and(Listener::stopped);
+    if !stopped {
+        return None;
+    }
+    listener.take()
 }
 
 fn hand_on(line: String) {

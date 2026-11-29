@@ -257,6 +257,11 @@ impl Listener {
         self.pause_wanted.store(false, Ordering::SeqCst);
     }
 
+    /// The thread ended by itself, on a hung-up or failing terminal: nothing reads the keys.
+    pub fn stopped(&self) -> bool {
+        self.thread.as_ref().is_none_or(JoinHandle::is_finished)
+    }
+
     /// Stops reading and puts the terminal back. The text left on the line comes back, keys
     /// typed since the last read included; any input still unread is thrown away, so it never
     /// reaches the shell.

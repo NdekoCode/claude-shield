@@ -537,22 +537,37 @@ pub fn unheard(text: &str) {
     tell(Said::Unheard(text.to_string()));
 }
 
+/// A question Claude asked although `--yes` is on, as a warning: nobody answers it.
+pub fn unasked(question: &str) {
+    tell(Said::Unasked(question.to_string()));
+}
+
 /// The running spinner draws the line above the live area. With none, it goes out at once: the
-/// next wait starts clean and would drop it.
+/// next wait starts clean and would drop it. The line is queued under the spinner's lock, so a
+/// wait that ends meanwhile still finds it when it draws what is queued.
 fn tell(said: Said) {
     let style = style();
-    let drawing = spinner_lock().is_some();
-    if drawing {
-        session_lock().pending.push(said, style);
-        wake_spinner();
-        return;
+    {
+        let spinner = spinner_lock();
+        if let Some(thread) = spinner.as_ref() {
+            session_lock().pending.push(said, style);
+            REDRAW.store(true, Ordering::SeqCst);
+            thread.unpark();
+            return;
+        }
     }
+    draw_settled(&[said], 0, style);
+}
+
+/// Lines drawn now, where the live area was: a wait that just stopped may still show its frame.
+fn draw_settled(blocks: &[Said], dropped: usize, style: Style) {
     let mut view = view_lock();
     if !rich_view(&view, style) {
         return;
     }
+    erase_frame(&mut view);
     let columns = terminal_width(Target::Stdout);
-    let (block, last) = settled_text(&[said], 0, view.last, columns, style);
+    let (block, last) = settled_text(blocks, dropped, view.last, columns, style);
     write_out(Target::Stdout, &block);
     view.last = last;
 }
@@ -748,8 +763,19 @@ impl Wait {
 }
 
 impl Drop for Wait {
+    /// A wait dropped without `done`, as the test waits are, still draws what was queued: the next
+    /// wait starts clean and would drop a line the owner sent.
     fn drop(&mut self) {
         self.halt();
+        if !self.rich {
+            return;
+        }
+        let (queued, dropped) = session_lock().pending.take();
+        let nothing = queued.is_empty() && dropped == 0;
+        if nothing {
+            return;
+        }
+        draw_settled(&queued, dropped, style());
     }
 }
 
@@ -1564,6 +1590,11 @@ fn said_block(said: &Said, last: Last, columns: usize, style: Style) -> (String,
         }
         Said::Unheard(text) => {
             let line = format!("Not sent, no session was listening: {}", one_line(text));
+            let rows = fitted_text(&line, columns.saturating_sub(3));
+            mark_block(symbols.warn, Color::Yellow, &rows, last, style)
+        }
+        Said::Unasked(text) => {
+            let line = format!("Not asked, --yes is on: {}", one_line(text));
             let rows = fitted_text(&line, columns.saturating_sub(3));
             mark_block(symbols.warn, Color::Yellow, &rows, last, style)
         }
@@ -3430,6 +3461,9 @@ mod tests {
         let unheard = Said::Unheard("between steps".to_string());
         let (block, _) = said_block(&unheard, Last::Bar, 80, RICH);
         assert_eq!(block, "▲  Not sent, no session was listening: between steps\n");
+        let unasked = Said::Unasked("Which migration do we keep?".to_string());
+        let (block, _) = said_block(&unasked, Last::Bar, 80, RICH);
+        assert_eq!(block, "▲  Not asked, --yes is on: Which migration do we keep?\n");
     }
 
     #[test]

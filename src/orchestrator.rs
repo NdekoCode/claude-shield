@@ -918,7 +918,7 @@ type OwnerAnswer<'a> = dyn FnMut(&Question, &str) -> Option<String> + 'a;
 /// `answer` while the session waits, then on in the same session. Only this thread talks to the
 /// owner; the reader never waits for an answer, so the session's output keeps flowing. With no
 /// `answer` (`--yes`), the session's rules say nobody answers, and a question asked anyway is
-/// denied at once.
+/// denied at once and shows as Not asked.
 fn run_live(
     program: &Path,
     args: &[String],
@@ -933,7 +933,10 @@ fn run_live(
     if answer.is_some() {
         command.env(LIVE_QUESTIONS_ENV, "1");
     }
-    let mut nobody = |_: &Question, _: &str| None;
+    let mut nobody = |question: &Question, _: &str| {
+        progress::unasked(&question.text);
+        None
+    };
     let answer: &mut OwnerAnswer<'_> = match answer {
         Some(owner) => owner,
         None => &mut nobody,

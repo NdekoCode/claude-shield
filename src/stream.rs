@@ -234,6 +234,8 @@ pub enum Said {
     NotSent(String),
     /// A line the owner sent while no session listened, such as during the final review.
     Unheard(String),
+    /// A question Claude asked in a `--yes` run, which nobody answers.
+    Unasked(String),
 }
 
 /// An agent at work, for its row under the session's.
