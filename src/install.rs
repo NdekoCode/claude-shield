@@ -16,7 +16,7 @@ use serde_json::{json, Map, Value};
 use crate::error::Result;
 use crate::jsonio::{read_json_or, write_json_atomic};
 use crate::tools::{self, Attempt, Captured, Stdin};
-use crate::{assets, config, fail, hints, json_value, paths, progress, settings_file, strings, system};
+use crate::{assets, config, fail, hints, json_value, paths, progress, settings_file, strings, system, tokeneconomizer};
 
 pub const BUILD_TIMEOUT_SECONDS: u64 = 600;
 const GIT_PULL_TIMEOUT_SECONDS: u64 = 120;
@@ -612,12 +612,11 @@ pub fn install(source: Option<&Path>, tools: ToolChoice, profile_name: Option<&s
         manifest.insert("hooks_key_existed".to_string(), json!(hooks_key_existed));
     }
     write_manifest(manifest)?;
-    let rtk_hook_present = settings_file::has_rtk_hook(&current);
     let tool_report = match tools {
         ToolChoice::Skip => ToolReport::Skipped,
         ToolChoice::NoTerminal => ToolReport::NoTerminal,
-        ToolChoice::All => ToolReport::Lines(tools::ensure_tools(&config, rtk_hook_present, &mut |_| true)?),
-        ToolChoice::Ask => ToolReport::Lines(tools::ensure_tools(&config, rtk_hook_present, &mut crate::cli::ask_yes)?),
+        ToolChoice::All => ToolReport::Lines(tools::ensure_tools(&config, &current, tools::Answers::AllYes)?),
+        ToolChoice::Ask => ToolReport::Lines(tools::ensure_tools(&config, &current, tools::Answers::Typed(&mut crate::cli::ask_yes))?),
     };
     let binary = install_binary()?;
     install_assets()?;
@@ -813,14 +812,35 @@ pub fn uninstall(purge: bool) -> Result<i32> {
     if system::exists(&manifest_path) {
         fs::remove_file(&manifest_path)?;
     }
-    let removals = tools::removals()?;
+    // Read after the restore above; a missing file reads as empty.
+    let settings_now = settings_file::load(&settings_path)?;
+    let removals = tools::removals(&settings_now)?;
     let shield_home = paths::shield_home();
+    let mut kept_clone = None;
     if purge {
-        system::remove_tree_ignoring_errors(&shield_home);
+        kept_clone = purge_home(&shield_home, &settings_now);
     }
-    let removed = Removed { restored, removals, shield_home, purge };
+    let removed = Removed { restored, removals, shield_home, purge, kept_clone };
     progress::summary(&removed.plain(), &removed.summary());
     Ok(0)
+}
+
+/// TokenEconomizer's clone, kept by a purge, and the marketplace that reads it.
+struct KeptClone {
+    folder: PathBuf,
+    marketplace: String,
+}
+
+/// Deletes claude-shield's home folder. TokenEconomizer's clone stays while Claude Code reads the
+/// plugin from it: the uninstall leaves the plugin installed.
+fn purge_home(shield_home: &Path, settings: &Map<String, Value>) -> Option<KeptClone> {
+    let Some(marketplace) = tokeneconomizer::clone_marketplace(settings) else {
+        system::remove_tree_ignoring_errors(shield_home);
+        return None;
+    };
+    let folder = tokeneconomizer::clone_dir();
+    system::remove_tree_keeping(shield_home, &folder);
+    Some(KeptClone { folder, marketplace })
 }
 
 /// What an uninstall did, for its report.
@@ -829,6 +849,7 @@ struct Removed {
     removals: Vec<(&'static tools::Tool, String)>,
     shield_home: PathBuf,
     purge: bool,
+    kept_clone: Option<KeptClone>,
 }
 
 impl Removed {
@@ -843,7 +864,13 @@ impl Removed {
         }
         lines.push("- Project folders named .claude-shield/ were left in place (they hold your plans and decisions).".to_string());
         let home = self.shield_home.display();
-        if self.purge {
+        if let Some(kept) = &self.kept_clone {
+            let clone = kept.folder.display();
+            let marketplace = &kept.marketplace;
+            lines.push(format!(
+                "- {home} deleted (config, backups, state, savings history) except {clone}, which Claude Code reads TokenEconomizer from. Delete it after `claude plugin marketplace remove {marketplace}`."
+            ));
+        } else if self.purge {
             lines.push(format!("- {home} deleted (config, backups, state, savings history)."));
         } else {
             lines.push(format!("- Config, settings backups and the savings history kept in {home}. Use --purge to delete them."));
@@ -866,7 +893,14 @@ impl Removed {
             lines: removed_lines,
         };
         let home = paths::tilde(&self.shield_home);
-        let home_item = if self.purge {
+        let home_item = if let Some(kept) = &self.kept_clone {
+            let clone = paths::tilde(&kept.folder);
+            let marketplace = &kept.marketplace;
+            let note = format!(
+                "config, backups, state, savings history; {clone} stays while Claude Code reads TokenEconomizer from it: delete it after claude plugin marketplace remove {marketplace}"
+            );
+            plain_item(progress::State::Done, &home, "deleted", &note)
+        } else if self.purge {
             plain_item(progress::State::Done, &home, "deleted", "config, backups, state, savings history")
         } else {
             plain_item(progress::State::Off, &home, "kept", "config, settings backups and the savings history; --purge deletes them")
@@ -985,7 +1019,8 @@ fn install_with(program: &Path, checkout: &Path) -> Result<i32> {
 
 /// Upgrades graphify and caveman when they are installed, through the package manager that
 /// installs them, then says where rtk stands: it is never updated here (tools::rtk_update_line).
-fn upgrade_tools() -> Result<Vec<tools::ToolLine>> {
+/// TokenEconomizer moves to its pin only when Claude Code reads it from claude-shield's clone.
+fn upgrade_tools(settings: &Map<String, Value>) -> Result<Vec<tools::ToolLine>> {
     let mut lines = Vec::new();
     for (tool, command) in TOOL_UPGRADES {
         let name = tool.name;
@@ -1021,6 +1056,7 @@ fn upgrade_tools() -> Result<Vec<tools::ToolLine>> {
         None => lines.push(tools::ToolLine::new(&tools::TOOLS[0], progress::State::Off, "not installed, skipped")),
         Some(found) => lines.push(tools::rtk_update_line(&found)?),
     }
+    lines.push(tokeneconomizer::update(tools::TOKENECONOMIZER, settings)?);
     Ok(lines)
 }
 
@@ -1093,7 +1129,9 @@ pub fn update(with_tools: bool) -> Result<i32> {
     };
     let code = install_with(&program, &checkout)?;
     if with_tools {
-        let lines = upgrade_tools()?;
+        // Read after the new program's install, which rewrites settings.json.
+        let settings = settings_file::load(&paths::settings_path())?;
+        let lines = upgrade_tools(&settings)?;
         let plain: Vec<String> = lines.iter().map(|line| format!("- {}", line.plain())).collect();
         let items = tools::summary_items(&lines);
         let title = "Companion tools".to_string();

@@ -17,6 +17,7 @@ claude-shield is a companion for Claude Code that cuts token use on Pro and Max 
 - Project setup without questions: the stack's quiet test commands, a `.claude-shield/` folder that git ignores, and a code map when graphify is installed.
 - `claude-shield run "<task>"`: a plan you approve, then a build in fresh sessions, each step on the model of its level, then a final review.
 - Task memory in `.claude-shield/`: the plan, the decisions log and the handoffs between sessions.
+- Per repository, the MCP tools its sessions never use, hidden once you agree, and the spellings of failing commands that work there.
 - A savings estimate after each run, and `claude-shield savings` for the last 7 days.
 
 [docs/how-it-works.md](docs/how-it-works.md) explains each part with its numbers.
@@ -30,13 +31,14 @@ claude-shield is a companion for Claude Code that cuts token use on Pro and Max 
 
 The headless commands (`run`, `quick`, `go`, `resume`, `ship`, `epic --run`) use `claude -p`, so the `claude` command must be logged in in your terminal.
 
-Three companion tools are optional. The install asks before it adds each one, uses a package manager only, never a downloaded script, and prints the manual command when the package manager is missing.
+Four companion tools are optional. The install asks before it adds each one and prints the manual command when what it needs is missing. rtk, graphify and caveman come from a package manager, never a downloaded script. TokenEconomizer is cloned from GitHub at a commit claude-shield pins and added to Claude Code as a plugin, and only a typed yes adds it, never `--with-tools`.
 
 | Tool | What it does | Needs |
 | --- | --- | --- |
 | rtk | compresses command output before it reaches Claude | cargo |
 | graphify | builds a local code map so Claude reads fewer files | uv or pipx |
 | caveman | gives shorter answers and tracks tokens | npm |
+| [TokenEconomizer](https://github.com/microsoft/TokenEconomizer) | hides the tools a repository never uses and redirects a session that loops | git, Python 3.10 |
 
 ## Install
 
@@ -117,7 +119,7 @@ What the install writes:
 - Three skills in `~/.claude/skills/` and two agents in `~/.claude/agents/`, all named `shield-*`.
 - `~/.claude/settings.json`: the hook entries, plus the profile's model, advisor and effort, and `promptSuggestionEnabled` and `awaySummaryEnabled` set to false, only where you have no value yet. A backup is taken before every write.
 
-claude-shield itself never writes `~/.claude/CLAUDE.md` and never changes permissions. Two companion tools do, if you accept them: rtk adds `~/.claude/RTK.md` and an `@RTK.md` line, and graphify adds a line for its skill. Then open a new Claude session and check the install:
+claude-shield itself never writes `~/.claude/CLAUDE.md`. Two companion tools do, if you accept them: rtk adds `~/.claude/RTK.md` and an `@RTK.md` line, and graphify adds a line for its skill. Permission rules change in two cases only, both in a repository's `.claude/settings.local.json`: claude-shield's deny rules that hide unused MCP tools, once you agree (see [Tool pruning and command facts](#tool-pruning-and-command-facts)), and TokenEconomizer's own deny rules if you add it. Then open a new Claude session and check the install:
 
 ```bash
 claude-shield doctor
@@ -139,6 +141,8 @@ You work as before. These are the messages claude-shield may add, and what to ty
 | A warning that your message re-read a cold cache at full price | `/clear` first for another task, or `/compact` first for the same one |
 | Claude stops after a loop and offers three ideas | the number of an idea, or a direction of your own |
 | A noisy command denied, with a quieter one suggested | nothing: Claude can run the suggestion |
+| A line that MCP tools never used here cost tokens on every request | `claude-shield prune apply` in a terminal, if you want them hidden |
+| A line that claude-shield hides MCP tools | `claude-shield prune restore` in a terminal, when a task needs one of them |
 
 After `/clear`, a handoff written in the last hour is read by the new session by itself.
 
@@ -150,8 +154,39 @@ The everyday commands:
 - `claude-shield done` archives the task memory once the work is merged.
 - `claude-shield savings` shows what claude-shield saved in the last 7 days, as an estimate.
 - `claude-shield profile [name]` lists the profiles or switches to one.
+- `claude-shield prune` shows the MCP tools hidden or proposed in the current repository.
 
 [docs/commands.md](docs/commands.md) lists every command and option.
+
+### Tool pruning and command facts
+
+Claude Code sends the definition of every MCP tool a session loads with each request. A server you never use in a repository still costs tokens on every message there. claude-shield reads the transcripts of each repository's sessions at session start, with no model call, and finds the MCP tools they load and never use.
+
+A tool is proposed when no session claude-shield saw in the repository used it, and it sat unused over at least 10 prompts in 2 sessions, or over 5 sessions. Only MCP tools are candidates. Claude Code's built-in tools, the desktop app's own `mcp__ccd_*` tools and the patterns you list in `prune.protect` are never hidden. When every tool of a server qualifies, the rule names the whole server, such as `mcp__vercel`.
+
+With the default `prune.mode`, `propose`, a session start tells Claude once what could be hidden and how many tokens it would save. Nothing changes until you type:
+
+```bash
+claude-shield prune apply
+```
+
+The rules go into `permissions.deny` of the repository's `.claude/settings.local.json` and apply from the next session on. While they are in force, every session start names them. To get tools back, run `claude-shield prune restore` for every tool claude-shield hid in the repository, or `claude-shield prune restore <rule>` for one. `claude-shield prune restore --all` does it in every repository, from any folder. A tool you give back is never proposed again in that repository.
+
+With `prune.mode` set to `auto`, claude-shield writes the rules by itself once every other session of the repository has been idle for an hour, or once the proposal has waited 24 hours. The hour matters: the tool list is part of every request, so a conversation resumed after the change re-reads its whole history at full price. `off` stops the proposals and the writes.
+
+Command facts come from the same reading. When a command fails because its program or a module is missing, then another spelling of it works in the same session, and 3 sessions of the repository show the same repair, later sessions there start with a line such as:
+
+```text
+`pytest …` fails here with command not found; `uv run pytest …` works.
+```
+
+A session gets 4 facts and 600 characters at most. A fact retires once its failing spelling works as typed in 2 sessions. Only commands of one segment count, and never one with `VAR=value` in front, since the value may be a secret. `claude-shield facts` lists the facts, `claude-shield facts forget <number>` drops one for good, and `facts.enabled` set to false turns them off.
+
+Both step aside while TokenEconomizer is on in Claude Code: claude-shield then counts, proposes and writes nothing, and adds no facts. The rules it wrote earlier go back at the first session start where the repository's other sessions are idle, or 24 hours later at the latest, and that session start says so. Until then, sessions still hear which tools are hidden. `claude-shield prune restore` keeps working.
+
+Tool pruning reads two kinds of transcript lines that Claude Code writes but does not document: `api-request-shape`, the tools sent with each request, and `deferred_tools_delta`, the tools Claude Code holds back until a session searches for them. Claude Code 2.1.295 and later write them, and `claude-shield doctor` warns when the newest session of a repository has none.
+
+The ideas and the thresholds come from [microsoft/TokenEconomizer](https://github.com/microsoft/TokenEconomizer), under the MIT license. No code was copied. [docs/how-it-works.md](docs/how-it-works.md#tool-pruning-and-command-facts) has the details.
 
 ### Big tasks
 
@@ -207,7 +242,7 @@ Update the same way you installed. `claude-shield update` prints the command for
 claude-shield update
 ```
 
-It runs `git pull` in the checkout you installed from, builds it with cargo and installs the result. If the build fails, your installed claude-shield does not change. `--tools` also upgrades graphify and caveman. It never updates rtk and only says where rtk stands.
+It runs `git pull` in the checkout you installed from, builds it with cargo and installs the result. If the build fails, your installed claude-shield does not change. `--tools` also upgrades graphify and caveman, and moves a TokenEconomizer that claude-shield installed to the commit it pins. It never updates rtk and only says where rtk stands.
 
 ### Uninstall
 
@@ -215,7 +250,7 @@ It runs `git pull` in the checkout you installed from, builds it with cargo and 
 claude-shield uninstall
 ```
 
-It removes the hooks, skills, agents and program, and puts your settings back, key by key, unless you changed a key yourself since the install. Add `--purge` to also delete `~/.claude-shield`, savings history included. Project folders named `.claude-shield/` stay, since they hold your plans and decisions. The companion tools stay too, and the uninstall prints how to remove each one. From a checkout, `./uninstall.sh` does the same.
+It removes the hooks, skills, agents and program, and puts your settings back, key by key, unless you changed a key yourself since the install. The tools claude-shield hid stay hidden: run `claude-shield prune restore --all` first to give them back. Add `--purge` to also delete `~/.claude-shield`, savings history included, except TokenEconomizer's clone while Claude Code still reads the plugin from it. Project folders named `.claude-shield/` stay, since they hold your plans and decisions. The companion tools stay too, and the uninstall prints how to remove each one. From a checkout, `./uninstall.sh` does the same.
 
 After a Homebrew install, also remove the formula:
 
@@ -234,7 +269,11 @@ Some parts of claude-shield cost tokens, time or control. These are the ones to 
 - The advisor rule spends tokens. Each advisor call sends the whole conversation to another model: Opus with `pro20`, or Fable with `max100`, which Claude Code's docs say can bill usage credits instead of your plan's limits.
 - The hooks run on every message and every tool call. Each event starts the program, and a hook that fails stays silent: `claude-shield doctor` warns when `~/.claude-shield/logs/hook-errors.log` is not empty.
 - Without rtk, noisy commands are refused. A test, build or lint command with no pipe or quiet flag is denied, and the quieter one suggested keeps only the last 40 lines. `guards.noise_guard` set to `off` turns this off.
+- Tool pruning edits a repository's settings. `claude-shield prune apply`, or auto mode, adds deny rules to the repository's `.claude/settings.local.json`, and the desktop app copies that file into the worktrees it creates. A hidden tool stays hidden in every session there until `claude-shield prune restore`. claude-shield only removes the names it added. `prune.mode` set to `off` stops it.
+- A changed deny list costs one full re-read. A conversation resumed after the rules change re-reads its whole history at full price, since the tool list is part of every request. After `prune apply`, start new sessions rather than resuming old ones.
+- Session starts do more in a repository. Each one reads up to 10 earlier sessions that have been idle for an hour, for about 2 seconds at most, and may add 600 characters of command facts.
 - Two Claude Code features go off. Where you have no value, the install sets `promptSuggestionEnabled` and `awaySummaryEnabled` to false; set either to true in your own `settings.json` to keep it.
+- TokenEconomizer acts on its own once you add it. Its tool pruning writes deny rules into each repository's `.claude/settings.local.json`, and its loop judge asks Haiku, a billed model call, when a session seems to loop. Its authors report 18.4 to 30.9% lower mean cost on SWE-Bench tasks; claude-shield has not measured it. `claude-shield uninstall` prints how to remove it.
 - It builds from source. The install needs Rust 1.89 and a first build of a minute or two, and `claude-shield update` rebuilds the checkout you installed from, so keep that folder.
 
 ### In a headless run
@@ -246,6 +285,7 @@ Some parts of claude-shield cost tokens, time or control. These are the ones to 
 - A step marked too low runs on a small model. A `[simple]` step runs on Haiku, and the level only goes up in the repair sessions, once tests stay red. Read the marks before you type `go`, and ask for a change such as "step 3 is hard".
 - A run waits for you. The archive question, the plan approval and each question Claude asks during a session wait for your answer in the terminal, so nothing goes on while you are away. With `--yes` or with no terminal, the run answers the first two itself, and a session lists its questions under `## Needs you` in the handoff instead.
 - Sessions cannot answer prompts. Headless sessions have no terminal, so a password or yes/no prompt fails at once; do those steps yourself before the run.
+- TokenEconomizer is off in a run. Each session a run starts gets `TE_DISABLE=1`, so its pruning and its loop judge leave run sessions alone.
 - Usage limits are not tracked. A failed plan or build session stops the run, whatever the cause, and `claude-shield resume` continues it later.
 
 ## Limits
@@ -254,12 +294,14 @@ Some parts of claude-shield cost tokens, time or control. These are the ones to 
 - The compaction point is partly measured. Claude Code's docs give about 967K for a 1M window, 33K below it, and no number for a window you set yourself, such as 400K. claude-shield uses the same 33,000-token reserve for every window, measured on 2026-11-27 over automatic compactions made by Claude Code 2.1.270 to 2.1.332. A later Claude Code may move it.
 - The hooks only warn. Interactive Claude Code cannot clear its own context, so in a normal session claude-shield can only tell you to type `/compact` or `/clear`. Only headless runs start fresh sessions by themselves.
 - The rules are instructions. The model can still ignore them, and the same goes for the loop and context messages. Only the noisy-command guard and the tool-call budget of headless sessions refuse a call.
+- Tool pruning starts from zero. Only sessions that start after the install count, so a repository needs 2 to 5 sessions before a first proposal. A tool it hid stays hidden for a task that needs it next week, until you give it back.
+- Command facts see little. In a chain or a pipe, Claude Code's transcript does not say which part failed, so only commands of one segment count, and only errors that say the program or a module is missing or cannot run.
 - Cowork gets less. The Cowork plugin brings the rules, skills and agents, and none of the guards. See [docs/cowork.md](docs/cowork.md).
 - Unix only. macOS and Linux. On the Linux text console (`TERM=linux`), a run draws its progress with plain ASCII marks.
 
 ## Documentation
 
-- [docs/how-it-works.md](docs/how-it-works.md): the rules, the project setup, each guard, headless runs, task memory, epics and the savings estimate.
+- [docs/how-it-works.md](docs/how-it-works.md): the rules, the project setup, each guard, tool pruning and command facts, headless runs, task memory, epics and the savings estimate.
 - [docs/commands.md](docs/commands.md): every command and option.
 - [docs/configuration.md](docs/configuration.md): every setting in `config.json`.
 - [docs/cowork.md](docs/cowork.md): the plugin for Cowork.

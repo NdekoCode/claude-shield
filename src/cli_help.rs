@@ -19,6 +19,8 @@ positional arguments:
     epic           open or close an epic that spans several tasks
     profile        show or switch the quota profile
     doctor         check the install and show where tokens leak
+    prune          hide the MCP tools this repository never uses
+    facts          list the command spellings learned in this repository
     savings        show what claude-shield saved, as an estimate
     shell-init     print the opt-in `claude "task"` shell function
     cowork-plugin  build the shield plugin that brings the rules to Cowork
@@ -37,10 +39,10 @@ pub fn command_texts(name: &str) -> Option<(&'static str, &'static str)> {
 
 options:
   -h, --help         show this help message and exit
-  --no-tools         do not install rtk, graphify or caveman
-  --with-tools       install them without asking (with neither flag, the
-                     install asks about each one, or adds none with no
-                     terminal)
+  --no-tools         do not install rtk, graphify, caveman or TokenEconomizer
+  --with-tools       install them without asking, except TokenEconomizer,
+                     which needs a typed yes (with neither flag, the install
+                     asks about each one, or adds none with no terminal)
   --profile PROFILE  profile to apply (forces its model settings)
   --source SOURCE    checkout to update from (default: the recorded one)
 "#, r#"usage: claude-shield install [-h] [--no-tools | --with-tools]
@@ -50,14 +52,16 @@ options:
 
 options:
   -h, --help  show this help message and exit
-  --purge     also delete ~/.claude-shield (config, backups, savings history)
+  --purge     also delete ~/.claude-shield (config, backups, savings history),
+              except a TokenEconomizer clone Claude Code still reads
 "#, r#"usage: claude-shield uninstall [-h] [--purge]
 "#)),
         "update" => Some((r#"usage: claude-shield update [-h] [--tools]
 
 options:
   -h, --help  show this help message and exit
-  --tools     also update graphify and caveman, and say where rtk stands
+  --tools     also update graphify and caveman, move TokenEconomizer to its
+              pin when claude-shield installed it, and say where rtk stands
 "#, r#"usage: claude-shield update [-h] [--tools]
 "#)),
         "init" => Some((r#"usage: claude-shield init [-h] [path]
@@ -141,6 +145,31 @@ options:
 options:
   -h, --help  show this help message and exit
 "#, r#"usage: claude-shield doctor [-h]
+"#)),
+        "prune" => Some((r#"usage: claude-shield prune [-h] [--all] [action] [rule ...]
+
+positional arguments:
+  action      apply: hide the proposed tools now; restore: give hidden tools
+              back, never to be proposed again here (none: show what is
+              hidden and what is proposed)
+  rule        with restore: the rules to give back (default: every rule
+              claude-shield wrote in this repository)
+
+options:
+  -h, --help  show this help message and exit
+  --all       with restore: give back every rule, in every repository
+"#, r#"usage: claude-shield prune [-h] [--all] [action] [rule ...]
+"#)),
+        "facts" => Some((r#"usage: claude-shield facts [-h] [action] [number]
+
+positional arguments:
+  action      forget: drop a fact for good, never to be learned again here
+              (none: list the facts learned in this repository)
+  number      with forget: the fact's number in the list
+
+options:
+  -h, --help  show this help message and exit
+"#, r#"usage: claude-shield facts [-h] [action] [number]
 "#)),
         "savings" => Some((r#"usage: claude-shield savings [-h] [--explain] [--days DAYS]
 

@@ -20,6 +20,9 @@ static DURATION: LazyLock<Regex> = LazyLock::new(|| strings::regex(r"\b\d+(\.\d+
 static CLOCK: LazyLock<Regex> = LazyLock::new(|| strings::regex(r"\b\d{1,2}:\d{2}:\d{2}(\.\d+)?\b"));
 static HEX: LazyLock<Regex> = LazyLock::new(|| strings::regex(r"0x[0-9a-fA-F]+"));
 static TEMP_PATH: LazyLock<Regex> = LazyLock::new(|| strings::regex(r"/(private/)?(var/folders|tmp)/\S+"));
+/// The output limit the noise guard suggests, with the variants a model writes from it.
+static LIMITED_OUTPUT: LazyLock<Regex> =
+    LazyLock::new(|| strings::regex(r"^set -o pipefail;\s*(?P<inner>.+?)\s*(2>&1\s*)?\|\s*(tail|head)\s+(-n\s*)?-?\d+$"));
 static GIT_LOG: LazyLock<Regex> = LazyLock::new(|| strings::regex(r"^git\s+log\b"));
 static GIT_LOG_LIMIT: LazyLock<Regex> = LazyLock::new(|| strings::regex(r"(\s-n\s*\d+|\s-\d+\b|--max-count)"));
 static CARGO_DIAGNOSTICS: LazyLock<Regex> = LazyLock::new(|| strings::regex(r"\bcargo\s+(clippy|build|check)\b"));
@@ -60,6 +63,11 @@ fn tokens(text: &str) -> Vec<String> {
         Ok(words) => words,
         Err(_) => strings::split_whitespace(text).into_iter().map(str::to_string).collect(),
     }
+}
+
+/// Whether `word` sets a variable for the command after it, as `TOKEN=x` in `TOKEN=x pytest`.
+pub fn is_env_assignment(word: &str) -> bool {
+    ENV_ASSIGNMENT.is_match(word)
 }
 
 fn is_prefix_token(token: &str) -> bool {
@@ -199,6 +207,148 @@ fn insert_at(text: &str, index: usize, insert: &str) -> String {
     format!("{before}{insert}{after}")
 }
 
+/// Where a command hands over to another one. Only `&&` may follow a `cd DIR`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Handover {
+    And,
+    Other,
+}
+
+/// Blanks out quoted text and escaped characters, byte for byte, so the operators they hold do not
+/// count. A command substitution runs even inside double quotes, so `$`, `(` and backticks stay there.
+#[derive(Default)]
+struct Unquoter {
+    quote: Option<char>,
+    escaped: bool,
+}
+
+impl Unquoter {
+    fn keeps(&mut self, c: char) -> bool {
+        if self.escaped {
+            self.escaped = false;
+            return false;
+        }
+        let in_single = self.quote == Some('\'');
+        if c == '\\' && !in_single {
+            self.escaped = true;
+            return false;
+        }
+        if self.quote == Some(c) {
+            self.quote = None;
+            return false;
+        }
+        let Some(quote) = self.quote else {
+            let opens = c == '\'' || c == '"';
+            if opens {
+                self.quote = Some(c);
+            }
+            return !opens;
+        };
+        let in_double = quote == '"';
+        let substitutes = matches!(c, '$' | '(' | '`');
+        in_double && substitutes
+    }
+}
+
+fn unquoted(command: &str) -> String {
+    let mut unquoter = Unquoter::default();
+    let mut kept = String::new();
+    for c in command.chars() {
+        if unquoter.keeps(c) {
+            kept.push(c);
+            continue;
+        }
+        let blank = " ".repeat(c.len_utf8());
+        kept.push_str(&blank);
+    }
+    kept
+}
+
+/// The handovers outside quotes, with their byte positions: lists (`;`, a new line, `&&`, `||`),
+/// pipes, a background `&`, subshells and command substitutions. `>&`, `<&` and `&>` redirect.
+fn handovers(command: &str) -> Vec<(usize, Handover)> {
+    let text = unquoted(command);
+    let bytes = text.as_bytes();
+    let mut found = Vec::new();
+    let mut index = 0;
+    while index < bytes.len() {
+        let byte = bytes[index];
+        let next = bytes.get(index + 1).copied();
+        let position = index;
+        index += 1;
+        let hands_over = matches!(byte, b';' | b'\n' | b'|' | b'(' | b')' | b'`');
+        if hands_over {
+            found.push((position, Handover::Other));
+            continue;
+        }
+        if byte != b'&' {
+            continue;
+        }
+        if next == Some(b'&') {
+            found.push((position, Handover::And));
+            index += 1;
+            continue;
+        }
+        let after_redirection = position > 0 && matches!(bytes[position - 1], b'>' | b'<');
+        let before_redirection = next == Some(b'>');
+        if after_redirection || before_redirection {
+            continue;
+        }
+        found.push((position, Handover::Other));
+    }
+    found
+}
+
+fn is_cd_then_command(command: &str, and_position: usize) -> bool {
+    let (before, after) = command.split_at(and_position);
+    let rest = strings::strip(&after[2..]);
+    let words = tokens(before);
+    let is_cd = words.len() == 2 && words[0] == "cd";
+    is_cd && !rest.is_empty()
+}
+
+/// The command inside the output limit the noise guard suggests (`set -o pipefail; X 2>&1 | tail -n
+/// 40`), else the command itself. Under pipefail the pipe fails with X's exit code, so X stands alone.
+pub fn without_output_limit(command: &str) -> &str {
+    let trimmed = strings::strip(command);
+    let Some(found) = LIMITED_OUTPUT.captures(trimmed) else {
+        return command;
+    };
+    let Some(inner) = found.name("inner") else {
+        return command;
+    };
+    inner.as_str()
+}
+
+/// Whether `command` runs one program, optionally after `cd DIR &&`. A transcript marks a command
+/// failed by its last exit code only, so in a chain or a pipe the failing part is unknown.
+pub fn is_single_segment(command: &str) -> bool {
+    let command = strings::strip(command);
+    if command.is_empty() {
+        return false;
+    }
+    let found = handovers(command);
+    match found.as_slice() {
+        [] => true,
+        [(position, Handover::And)] => is_cd_then_command(command, *position),
+        _ => false,
+    }
+}
+
+/// The command after a leading `cd DIR &&`, else the command itself, both trimmed.
+pub fn without_leading_cd(command: &str) -> &str {
+    let command = strings::strip(command);
+    let found = handovers(command);
+    let [(position, Handover::And)] = found.as_slice() else {
+        return command;
+    };
+    if !is_cd_then_command(command, *position) {
+        return command;
+    }
+    let after = &command[position + 2..];
+    strings::strip(after)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -249,6 +399,76 @@ mod tests {
             let first = error_fingerprint(case["first"].as_str().unwrap());
             let second = error_fingerprint(case["second"].as_str().unwrap());
             assert_eq!(first == second, case["same"].as_bool().unwrap(), "{case}");
+        }
+    }
+
+    #[test]
+    fn one_segment_allows_a_leading_cd_only() {
+        let single = [
+            "pytest -q",
+            "uv run pytest -q",
+            "cd api && npm test",
+            "cd 'my dir' && cargo test 2>&1",
+            "cargo build &> build.log",
+            "grep 'a|b;c' notes.txt",
+            "echo \"x && y\"",
+            "ls \\; ls",
+            "TOKEN=x pytest",
+        ];
+        for command in single {
+            assert!(is_single_segment(command), "{command:?}");
+        }
+        let chained = [
+            "",
+            "  ",
+            "pytest; ls",
+            "pytest && ls",
+            "cd a && cd b && ls",
+            "cd a b && ls",
+            "cd a &&",
+            "npm test || true",
+            "cargo test | tail -n 40",
+            "sleep 5 &",
+            "pytest $(ls tests)",
+            "echo \"$(date)\"",
+            "pytest `ls tests`",
+            "(pytest)",
+            "pytest\nls",
+        ];
+        for command in chained {
+            assert!(!is_single_segment(command), "{command:?}");
+        }
+    }
+
+    #[test]
+    fn a_leading_cd_is_dropped_and_nothing_else() {
+        let cases = [
+            ("cd api && uv run pytest -q", "uv run pytest -q"),
+            ("  cd 'my dir'&&pytest ", "pytest"),
+            ("pytest -q", "pytest -q"),
+            ("cd a && cd b && ls", "cd a && cd b && ls"),
+            ("make && pytest", "make && pytest"),
+            ("echo 'cd a && b'", "echo 'cd a && b'"),
+        ];
+        for (command, rest) in cases {
+            assert_eq!(without_leading_cd(command), rest, "{command:?}");
+        }
+    }
+
+    #[test]
+    fn the_noise_guard_limit_is_read_as_its_inner_command() {
+        let suggested = noisy_suggestion("pytest").unwrap();
+        assert_eq!(without_output_limit(&suggested), "pytest");
+        let cases = [
+            ("set -o pipefail; cargo test --message-format=short 2>&1 | tail -n 40", "cargo test --message-format=short"),
+            ("set -o pipefail; uv run pytest | tail -40", "uv run pytest"),
+            ("set -o pipefail;npm test 2>&1 | head -n 80 ", "npm test"),
+            ("pytest 2>&1 | tail -n 40", "pytest 2>&1 | tail -n 40"),
+            ("set -o pipefail; pytest | grep FAIL", "set -o pipefail; pytest | grep FAIL"),
+            ("pytest", "pytest"),
+        ];
+        for (command, inner) in cases {
+            assert_eq!(without_output_limit(command), inner, "{command:?}");
         }
     }
 

@@ -8,11 +8,11 @@ use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, Ordering};
 use crate::cli_help;
 use crate::error::Result;
 use crate::orchestrator::{run_epic, Orchestrator, EXIT_ERROR};
-use crate::{config, cowork, doctor, install, paths, progress, project, savings, tasks};
+use crate::{config, cowork, doctor, facts_command, install, paths, progress, project, prune_command, savings, tasks};
 
-pub const COMMANDS: [&str; 16] = [
+pub const COMMANDS: [&str; 18] = [
     "install", "uninstall", "update", "init", "run", "quick", "go", "resume", "ship", "done", "epic", "profile", "doctor",
-    "savings", "shell-init", "cowork-plugin",
+    "prune", "facts", "savings", "shell-init", "cowork-plugin",
 ];
 
 /// Minus the process group of the running child (the claude session or a test command), so Ctrl-C
@@ -62,6 +62,7 @@ fn command_options(command: &str) -> (&'static [&'static str], &'static [&'stati
         "run" => (&["--yes", "--plan"], &[]),
         "done" => (&["--force"], &[]),
         "epic" => (&["--close", "--run", "--yes"], &[]),
+        "prune" => (&["--all"], &[]),
         "savings" => (&["--explain"], &["--days"]),
         "cowork-plugin" => (&[], &["--out"]),
         _ => (&[], &[]),
@@ -215,7 +216,7 @@ fn parse_command(command: &str, rest: &[String], help: &str, usage: &str) -> Out
 fn positional_counts(command: &str) -> (usize, Option<usize>) {
     match command {
         "run" | "quick" => (1, None),
-        "epic" => (0, None),
+        "epic" | "prune" | "facts" => (0, None),
         "init" | "profile" => (0, Some(1)),
         _ => (0, Some(0)),
     }
@@ -396,6 +397,14 @@ fn run_command(parsed: &Parsed) -> Result<i32> {
         "profile" => {
             let name = parsed.positionals.first().map(String::as_str);
             return tasks::cmd_profile(name);
+        }
+        "prune" => {
+            let cwd = std::env::current_dir()?;
+            return prune_command::run(&cwd, &parsed.positionals, parsed.flag("--all"));
+        }
+        "facts" => {
+            let cwd = std::env::current_dir()?;
+            return facts_command::run(&cwd, &parsed.positionals);
         }
         "savings" => return cmd_savings(parsed),
         "shell-init" => {

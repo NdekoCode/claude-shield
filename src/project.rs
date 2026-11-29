@@ -445,7 +445,7 @@ fn common_git_dir(directory: &Path) -> Result<PathBuf> {
 }
 
 /// True when the file changed.
-fn add_git_exclude(root: &Path, pattern: &str) -> Result<bool> {
+pub(crate) fn add_git_exclude(root: &Path, pattern: &str) -> Result<bool> {
     let Some(directory) = git_dir(root)? else {
         return Ok(false);
     };

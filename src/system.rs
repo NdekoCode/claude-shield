@@ -66,6 +66,28 @@ pub fn remove_tree_ignoring_errors(path: &Path) {
     }
 }
 
+/// remove_tree_ignoring_errors, except `kept` and the folders that lead to it.
+pub fn remove_tree_keeping(path: &Path, kept: &Path) {
+    let is_real_folder = fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir());
+    if !is_real_folder {
+        return;
+    }
+    let Ok(entries) = fs::read_dir(path) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let child = entry.path();
+        if child == kept {
+            continue;
+        }
+        if kept.starts_with(&child) {
+            remove_tree_keeping(&child, kept);
+            continue;
+        }
+        remove_entry_ignoring_errors(&child);
+    }
+}
+
 fn remove_entry_ignoring_errors(path: &Path) {
     let Ok(metadata) = fs::symlink_metadata(path) else {
         return;

@@ -73,6 +73,14 @@
   "tools": {
     "rtk": true,
     "graphify": true,
-    "caveman": true
+    "caveman": true,
+    "tokeneconomizer": true
+  },
+  "prune": {
+    "mode": "propose",
+    "protect": []
+  },
+  "facts": {
+    "enabled": true
   }
 }

@@ -153,6 +153,7 @@ mod cli_arguments_test {
 
 mod doctor_test {
     use super::*;
+    use crate::common::prune::*;
 
     fn installed_sandbox() -> Sandbox {
         let sandbox = Sandbox::new();
@@ -323,6 +324,131 @@ mod doctor_test {
         let line = "Tool search is off (CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS is set in your environment): \
                     the definition of every MCP tool goes with every message. Remove it if nothing else needs it.";
         assert!(result.stdout.contains(line), "{}", result.stdout);
+    }
+
+    /// Pruning learns the loaded tools from `api-request-shape` lines, which Claude Code does not
+    /// document: doctor says when the newest session here has none.
+    #[test]
+    fn doctor_reports_pruning() {
+        let sandbox = installed_sandbox();
+        let repo = PruneRepo::new(&sandbox, "repo");
+        let without_list = repo.add_session(&repo.main, NO_TOOL_LIST_FIXTURE, &[]);
+        let result = sandbox.cli_in(&repo.main, &["doctor"]);
+        let warning = expect_line(&result.stdout, "no tool list");
+        assert!(warning.starts_with("[WARN]"), "{warning}");
+
+        repo.add_sessions(5, &[]);
+        age_all(&sandbox, TWO_HOURS);
+        age(&without_list, 3 * 3600);
+        repo.start(&repo.main);
+        let proposed = sandbox.cli_in(&repo.main, &["doctor"]);
+        let counts = format!("Tool pruning: 0 hidden, {} proposed", IDLE_RULES.len());
+        assert!(proposed.stdout.contains(&counts), "{}", proposed.stdout);
+        let warning = line_with(&proposed.stdout, "no tool list");
+        assert!(warning.is_none(), "{}", proposed.stdout);
+
+        let applied = sandbox.cli_in(&repo.main, &["prune", "apply"]);
+        assert_eq!(applied.code, 0, "{}", applied.both());
+        let hidden = sandbox.cli_in(&repo.main, &["doctor"]);
+        let counts = format!("Tool pruning: {} hidden, 0 proposed", IDLE_RULES.len());
+        assert!(hidden.stdout.contains(&counts), "{}", hidden.stdout);
+    }
+}
+
+mod prune_command_test {
+    use super::*;
+    use crate::common::prune::*;
+
+    const PERSON_ALLOW: &str = "Bash(make test)";
+    const PERSON_DENY: &str = "mcp__person__tool";
+
+    /// A repository whose five idle sessions led to a proposal, with an allow and a deny entry the
+    /// person wrote in the main checkout's file.
+    fn proposed_repo<'a>(sandbox: &'a Sandbox, name: &str) -> PruneRepo<'a> {
+        let repo = PruneRepo::new(sandbox, name);
+        let person = json!({"permissions": {"allow": [PERSON_ALLOW], "deny": [PERSON_DENY]}});
+        write_json(&local_settings(&repo.main), &person);
+        repo.add_sessions(5, &[]);
+        age_all(sandbox, TWO_HOURS);
+        let context = repo.start(&repo.main);
+        assert_proposal(&context, &IDLE_RULES);
+        repo
+    }
+
+    /// The person's deny entry plus `rules`, sorted as deny_list gives them.
+    fn with_person(rules: &[&str]) -> Vec<String> {
+        let mut names = vec![PERSON_DENY];
+        names.extend_from_slice(rules);
+        sorted(&names)
+    }
+
+    fn run_ok(sandbox: &Sandbox, cwd: &Path, args: &[&str]) -> Output {
+        let result = sandbox.cli_in(cwd, args);
+        let command = args.join(" ");
+        assert_eq!(result.code, 0, "claude-shield {command}: {}", result.both());
+        result
+    }
+
+    fn assert_names(output: &Output, rules: &[&str]) {
+        for rule in rules {
+            assert!(output.stdout.contains(rule), "{rule} missing: {}", output.stdout);
+        }
+    }
+
+    #[test]
+    fn prune_apply_and_restore_in_every_checkout() {
+        let sandbox = Sandbox::new();
+        let first = proposed_repo(&sandbox, "first");
+        let shown = run_ok(&sandbox, &first.main, &["prune"]);
+        assert_names(&shown, &IDLE_RULES);
+        assert!(shown.stdout.contains("tokens"), "{}", shown.stdout);
+        assert!(shown.stdout.contains(APPLY_COMMAND), "{}", shown.stdout);
+
+        let applied = run_ok(&sandbox, &first.main, &["prune", "apply"]);
+        assert_names(&applied, &IDLE_RULES);
+        assert!(applied.stdout.contains(RESTORE_COMMAND), "{}", applied.stdout);
+        let main_file = local_settings(&first.main);
+        assert_eq!(deny_list(&main_file), with_person(&IDLE_RULES));
+        assert_eq!(allow_list(&main_file), sorted(&[PERSON_ALLOW]));
+        let index = sandbox.home.join(".claude-shield").join("prune-repos.json");
+        assert!(index.exists(), "no {}", index.display());
+        // The desktop app copies the main checkout's file into each worktree it creates.
+        let worktree_file = local_settings(&first.worktree);
+        write(&worktree_file, &read(&main_file));
+
+        let second = proposed_repo(&sandbox, "second");
+        run_ok(&sandbox, &second.main, &["prune", "apply"]);
+        let second_file = local_settings(&second.main);
+        assert_eq!(deny_list(&second_file), with_person(&IDLE_RULES));
+
+        // One rule by name, from the worktree: both checkouts of that repository, not the other one.
+        let restored = run_ok(&sandbox, &first.worktree, &["prune", "restore", "mcp__beta__archive"]);
+        assert_names(&restored, &["mcp__beta__archive"]);
+        let still_hidden = ["mcp__alpha", "mcp__delta", "mcp__gamma"];
+        for file in [&main_file, &worktree_file] {
+            assert_eq!(deny_list(file), with_person(&still_hidden), "{}", file.display());
+        }
+        assert_eq!(deny_list(&second_file), with_person(&IDLE_RULES));
+
+        // Every rule of the current repository.
+        run_ok(&sandbox, &second.main, &["prune", "restore"]);
+        assert_eq!(deny_list(&second_file), with_person(&[]));
+        assert_eq!(deny_list(&main_file), with_person(&still_hidden));
+
+        // Every repository claude-shield wrote rules in, from a folder outside any repository.
+        let restored_all = run_ok(&sandbox, &sandbox.tmp, &["prune", "restore", "--all"]);
+        assert_names(&restored_all, &still_hidden);
+        for file in [&main_file, &worktree_file] {
+            assert_eq!(deny_list(file), with_person(&[]), "{}", file.display());
+            assert_eq!(allow_list(file), sorted(&[PERSON_ALLOW]), "{}", file.display());
+        }
+
+        // Restored rules are kept: never proposed again in that repository.
+        first.add_sessions(5, &[]);
+        age_all(&sandbox, TWO_HOURS);
+        let context = first.start(&first.main);
+        let proposal = line_with(&context, APPLY_COMMAND);
+        assert!(proposal.is_none(), "restored rules were proposed again:\n{context}");
     }
 }
 

@@ -126,6 +126,12 @@ pub fn shield_home() -> PathBuf {
     override_dir.unwrap_or_else(|| home().join(".claude-shield"))
 }
 
+/// TokenEconomizer's own state folder, found the way it finds it.
+pub fn tokeneconomizer_home() -> PathBuf {
+    let override_dir = overridden_dir("TOKENECONOMIZER_HOME");
+    override_dir.unwrap_or_else(|| home().join(".tokeneconomizer"))
+}
+
 pub fn config_path() -> PathBuf {
     shield_home().join("config.json")
 }

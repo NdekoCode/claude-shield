@@ -1,8 +1,8 @@
-//! Companion tools (rtk, graphify, caveman): finding them, installing them, wiring them into Claude
-//! Code.
+//! Companion tools (rtk, graphify, caveman, TokenEconomizer): finding them, installing them, wiring
+//! them into Claude Code.
 //!
-//! Detection first. Installation goes through package managers only (cargo, uv, pipx, npm), never
-//! through a downloaded shell script.
+//! Detection first. Installation goes through package managers (cargo, uv, pipx, npm), or git and
+//! `claude plugin` for TokenEconomizer, never through a downloaded shell script.
 //!
 //! This module also holds the process runner install.rs uses: it runs a program with stdout and
 //! stderr captured as text.
@@ -20,7 +20,8 @@ use serde_json::{Map, Value};
 
 use crate::error::{Error, Result};
 use crate::progress::{Item, Line, State};
-use crate::{fail, json_value, paths, strings, system};
+use crate::tokeneconomizer::{self, Setup};
+use crate::{fail, json_value, paths, settings_file, strings, system};
 
 pub const INSTALL_TIMEOUT_SECONDS: u64 = 900;
 pub const SETUP_TIMEOUT_SECONDS: u64 = 120;
@@ -31,13 +32,45 @@ pub struct Tool {
     pub name: &'static str,
     /// Its mark on the rail, after its own logo: one column wide, in Menlo, never an emoji.
     pub icon: &'static str,
-    pub binary: &'static str,
+    pub found_by: FoundBy,
     pub purpose: &'static str,
     pub installers: &'static [&'static [&'static str]],
     pub manual: &'static str,
     pub changes: &'static str,
     pub connect: &'static str,
     pub removal: &'static str,
+}
+
+/// How claude-shield tells that a tool is installed.
+pub enum FoundBy {
+    /// Its program, on PATH.
+    Program(&'static str),
+    /// TokenEconomizer's plugin, in ~/.claude/settings.json (tokeneconomizer::setup).
+    Plugin,
+}
+
+/// Where an installed tool was found.
+pub enum Found {
+    Program(PathBuf),
+    /// Its plugin, under this `enabledPlugins` key, turned on or off.
+    Plugin { key: String, on: bool },
+}
+
+/// How the install's questions about tools are answered.
+pub enum Answers<'a> {
+    /// `--with-tools`: yes to every tool, except one that only a typed yes adds.
+    AllYes,
+    /// Each question asked on the terminal.
+    Typed(&'a mut dyn FnMut(&str) -> bool),
+}
+
+impl Answers<'_> {
+    fn consent(&mut self, question: &str) -> bool {
+        match self {
+            Answers::AllYes => true,
+            Answers::Typed(ask) => ask(question),
+        }
+    }
 }
 
 /// One outcome of a tool: its state for the rail, and its words for both views.
@@ -76,13 +109,14 @@ pub const RTK_REV: &str = "5e0f92cd108fc5a985022c5eb525a401f97fa11f";
 
 /// rtk, the first of TOOLS.
 const RTK: &Tool = &TOOLS[0];
+pub const TOKENECONOMIZER: &Tool = &TOOLS[3];
 
-pub const TOOLS: [Tool; 3] = [
+pub const TOOLS: [Tool; 4] = [
     Tool {
         name: "rtk",
         // A shell prompt: rtk filters what commands print.
         icon: "❯",
-        binary: "rtk",
+        found_by: FoundBy::Program("rtk"),
         purpose: "compresses command output before it reaches Claude",
         installers: &[&["cargo", "install", "--git", RTK_GIT, "--rev", RTK_REV, "rtk"]],
         manual: "cargo install --git https://github.com/rtk-ai/rtk --rev 5e0f92cd108fc5a985022c5eb525a401f97fa11f rtk  (needs Rust: https://rustup.rs)",
@@ -94,7 +128,7 @@ pub const TOOLS: [Tool; 3] = [
         name: "graphify",
         // Linked nodes: graphify draws the code as a graph.
         icon: "❖",
-        binary: "graphify",
+        found_by: FoundBy::Program("graphify"),
         purpose: "builds a local code map so Claude reads fewer files",
         installers: &[&["uv", "tool", "install", "graphifyy"], &["pipx", "install", "graphifyy"]],
         manual: "uv tool install graphifyy  (or: pipx install graphifyy)",
@@ -106,13 +140,27 @@ pub const TOOLS: [Tool; 3] = [
         name: "caveman",
         // A club: caveman's own README says "Pick your club".
         icon: "♣",
-        binary: "caveman",
+        found_by: FoundBy::Program("caveman"),
         purpose: "gives shorter answers and tracks tokens",
         installers: &[&["npm", "install", "-g", "@caveman-ai/cli"]],
         manual: "npm install -g @caveman-ai/cli",
         changes: "changes nothing in Claude Code",
         connect: "",
         removal: "npm uninstall -g @caveman-ai/cli",
+    },
+    Tool {
+        name: "tokeneconomizer",
+        // A cent sign: it spends fewer tokens.
+        icon: "¢",
+        found_by: FoundBy::Plugin,
+        purpose: "hides the tools a repository never uses and redirects a session that loops",
+        // Its own steps: tokeneconomizer::install.
+        installers: &[],
+        manual: "run `claude-shield install` in a terminal and answer y (it needs git, claude and Python 3.10)",
+        changes: "from then on writes deny rules into each repository's .claude/settings.local.json and asks Haiku, a billed model call, when a session seems to loop",
+        connect: "",
+        // Built from the key it was found under: tokeneconomizer::removal.
+        removal: "",
     },
 ];
 
@@ -257,13 +305,31 @@ pub fn run_captured_with(argv: &[&OsStr], stdin: Stdin, timeout_seconds: Option<
     Ok(Ok(Captured { returncode, stdout, stderr }))
 }
 
-fn run_words(words: &[&str], timeout_seconds: u64) -> Result<Attempt> {
+pub fn run_words(words: &[&str], timeout_seconds: u64) -> Result<Attempt> {
     let argv: Vec<&OsStr> = words.iter().map(OsStr::new).collect();
     run_captured(&argv, Stdin::Null, Some(timeout_seconds))
 }
 
 pub fn find(binary: &str) -> Option<PathBuf> {
     system::which(binary)
+}
+
+/// Where `tool` is installed. Install, doctor and uninstall all ask here, so they agree.
+fn locate(tool: &Tool, settings: &Map<String, Value>) -> Option<Found> {
+    match tool.found_by {
+        FoundBy::Program(binary) => find(binary).map(Found::Program),
+        FoundBy::Plugin => plugin_found(settings),
+    }
+}
+
+/// Only its marketplace known, the plugin is not installed.
+fn plugin_found(settings: &Map<String, Value>) -> Option<Found> {
+    match tokeneconomizer::setup(settings) {
+        Setup::On(key) => Some(Found::Plugin { key, on: true }),
+        Setup::Off(key) => Some(Found::Plugin { key, on: false }),
+        Setup::MarketplaceOnly => None,
+        Setup::Absent => None,
+    }
 }
 
 fn available_installer(tool: &Tool) -> Option<&'static [&'static str]> {
@@ -307,7 +373,7 @@ fn push_hint(item: &mut Item, line: &ToolLine) {
     }
 }
 
-fn declined_line(tool: &'static Tool, installed: bool) -> ToolLine {
+pub fn declined_line(tool: &'static Tool, installed: bool) -> ToolLine {
     if installed {
         let hint = format!("To connect it later: {}", tool.connect);
         return ToolLine::hinted(tool, State::Off, "not connected, as you answered", hint);
@@ -334,7 +400,7 @@ fn needs_wiring(name: &str, rtk_hook_present: bool) -> bool {
 
 /// Installs `tool` with the first installer found on PATH after which the tool is found. The
 /// installer's exit code does not count, only whether the tool is there afterwards.
-fn try_install(tool: &Tool) -> Result<Option<&'static [&'static str]>> {
+fn try_install(tool: &Tool, settings: &Map<String, Value>) -> Result<Option<&'static [&'static str]>> {
     for installer in tool.installers {
         let program = installer[0];
         if find(program).is_none() {
@@ -344,7 +410,7 @@ fn try_install(tool: &Tool) -> Result<Option<&'static [&'static str]>> {
         if attempt.is_err() {
             continue;
         }
-        if find(tool.binary).is_some() {
+        if locate(tool, settings).is_some() {
             return Ok(Some(installer));
         }
     }
@@ -372,16 +438,22 @@ fn is_wanted(wanted: &Value, name: &str) -> Result<bool> {
 }
 
 /// Each tool's outcome, in TOOLS order; a tool that gets wired has a second line for that.
-pub fn ensure_tools(config: &Value, rtk_hook_present: bool, consent: &mut dyn FnMut(&str) -> bool) -> Result<Vec<ToolLine>> {
+pub fn ensure_tools(config: &Value, settings: &Map<String, Value>, mut answers: Answers) -> Result<Vec<ToolLine>> {
     let mut report = Vec::new();
     let wanted = wanted_tools(config)?;
+    let rtk_hook_present = settings_file::has_rtk_hook(settings);
     for tool in &TOOLS {
         let name = tool.name;
         if !is_wanted(&wanted, name)? {
             report.push(ToolLine::new(tool, State::Off, "skipped (turned off in config)"));
             continue;
         }
-        let installed = find(tool.binary).is_some();
+        if let FoundBy::Plugin = tool.found_by {
+            let line = tokeneconomizer::ensure(tool, settings, &mut answers)?;
+            report.push(line);
+            continue;
+        }
+        let installed = locate(tool, settings).is_some();
         let wiring = needs_wiring(name, rtk_hook_present);
         if installed && !wiring {
             report.push(ToolLine::new(tool, State::Done, "already installed"));
@@ -396,7 +468,7 @@ pub fn ensure_tools(config: &Value, rtk_hook_present: bool, consent: &mut dyn Fn
             }
         }
         let question = question_for(tool, installer);
-        if !consent(&question) {
+        if !answers.consent(&question) {
             let declined = declined_line(tool, installed);
             report.push(declined);
             continue;
@@ -404,7 +476,7 @@ pub fn ensure_tools(config: &Value, rtk_hook_present: bool, consent: &mut dyn Fn
         if installed {
             report.push(ToolLine::new(tool, State::Done, "already installed"));
         } else {
-            let Some(used) = try_install(tool)? else {
+            let Some(used) = try_install(tool, settings)? else {
                 report.push(missing_line(tool, State::Failed));
                 continue;
             };
@@ -443,13 +515,13 @@ fn wire(tool: &'static Tool, rtk_hook_present: bool) -> Result<Vec<ToolLine>> {
 }
 
 /// Each installed tool, with how to remove it.
-pub fn removals() -> Result<Vec<(&'static Tool, String)>> {
+pub fn removals(settings: &Map<String, Value>) -> Result<Vec<(&'static Tool, String)>> {
     let mut found_tools = Vec::new();
     for tool in &TOOLS {
-        let Some(found) = find(tool.binary) else {
+        let Some(found) = locate(tool, settings) else {
             continue;
         };
-        let removal = removal_of(tool, &found)?;
+        let removal = removal_of(tool, &found, settings)?;
         found_tools.push((tool, removal));
     }
     Ok(found_tools)
@@ -461,7 +533,11 @@ pub fn removal_line(tool: &Tool, removal: &str) -> String {
 
 /// How to remove `tool`, found at `found`. Its `removal` fits the way claude-shield installs it;
 /// an rtk from Homebrew or elsewhere is removed another way once its hook is gone.
-fn removal_of(tool: &Tool, found: &Path) -> Result<String> {
+fn removal_of(tool: &Tool, found: &Found, settings: &Map<String, Value>) -> Result<String> {
+    let found = match found {
+        Found::Plugin { key, .. } => return Ok(tokeneconomizer::removal(key, settings)),
+        Found::Program(path) => path,
+    };
     if tool.name != "rtk" {
         return Ok(tool.removal.to_string());
     }
@@ -582,10 +658,10 @@ pub fn rtk_update_line(found: &Path) -> Result<ToolLine> {
     Ok(rtk_update_line_for(listed))
 }
 
-pub fn status() -> Vec<(&'static str, Option<PathBuf>, &'static str, &'static str)> {
+pub fn status(settings: &Map<String, Value>) -> Vec<(&'static Tool, Option<Found>)> {
     let mut rows = Vec::new();
     for tool in &TOOLS {
-        rows.push((tool.name, find(tool.binary), tool.purpose, tool.manual));
+        rows.push((tool, locate(tool, settings)));
     }
     rows
 }

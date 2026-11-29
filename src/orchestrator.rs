@@ -31,7 +31,8 @@ use crate::savings::{self, Estimate, ModelUsage, RunCall};
 use crate::stream::{self, Said, Stream, Tally};
 use crate::window;
 use crate::{
-    assets, cli, fail, hints, json_value, memory, numeric, paths, project, settings_file, strings, system, tools, transcript, typing,
+    assets, cli, fail, hints, json_value, memory, numeric, paths, project, settings_file, strings, system, tokeneconomizer, tools, transcript,
+    typing,
 };
 
 pub const EXIT_OK: i32 = 0;
@@ -885,12 +886,23 @@ fn decoded(reader: JoinHandle<io::Result<Vec<u8>>>) -> Result<String> {
     Ok(strings::universal_newlines(&text))
 }
 
+/// A claude session of the run. TokenEconomizer is turned off in it: its pruning would count the
+/// run's sessions with the owner's own, and its loop judge's model calls would escape the run's
+/// budget.
+fn session_command(program: &Path, args: &[String], cwd: &Path) -> Command {
+    let mut command = Command::new(program);
+    command.args(args);
+    command.current_dir(cwd);
+    command.env(ORCHESTRATED_ENV, "1");
+    command.env(tokeneconomizer::DISABLE_ENV, "1");
+    command
+}
+
 /// The child leads its own process group, and minus its pid sits in CHILD_PID while it runs:
 /// Ctrl-C kills the group, so nothing the session started (a shell, a test run, the real claude
 /// behind a wrapper script) keeps running or spending.
 fn run_child(program: &Path, args: &[String], cwd: &Path, stdin_text: &str) -> Result<Completed> {
-    let mut command = Command::new(program);
-    command.args(args).current_dir(cwd).env(ORCHESTRATED_ENV, "1");
+    let mut command = session_command(program, args, cwd);
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = match spawn_tracked(&mut command) {
         Ok(child) => child,
@@ -926,8 +938,7 @@ fn run_live(
     prompt: &str,
     answer: Option<&mut OwnerAnswer<'_>>,
 ) -> Result<LiveRun> {
-    let mut command = Command::new(program);
-    command.args(args).current_dir(cwd).env(ORCHESTRATED_ENV, "1");
+    let mut command = session_command(program, args, cwd);
     // Removed, not only left unset: a run started from a live session would pass it on.
     command.env_remove(LIVE_QUESTIONS_ENV);
     if answer.is_some() {
@@ -2813,6 +2824,34 @@ echo '{"type":"result","subtype":"success","is_error":false,"result":"Picked red
         let decision = &lines[1]["response"]["response"];
         assert_eq!(decision["behavior"], "deny");
         assert_eq!(decision["message"], NO_ANSWER);
+    }
+
+    /// A claude that logs whether TokenEconomizer is turned off for it, reads the two lines a live
+    /// session starts with, then ends.
+    const TE_CLAUDE: &str = r#"#!/bin/sh
+printf 'te: %s\n' "${TE_DISABLE:-unset}" >> "$1"
+read -r line
+read -r line
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Done.","session_id":"s"}'
+"#;
+
+    #[test]
+    fn a_run_step_starts_with_tokeneconomizer_off() {
+        let dir = TempDir::new();
+        let claude = fake_claude(dir.path(), TE_CLAUDE);
+        let log = dir.path().join("te.log");
+        let args = vec![log.to_string_lossy().to_string()];
+        let child = run_child(&claude, &args, dir.path(), "").unwrap();
+        assert!(child.status.success());
+        let cwd = dir.path().to_path_buf();
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let run = run_live(&claude, &args, &cwd, "fix the toggle", None).unwrap();
+            let _ = sender.send(run);
+        });
+        let run = receiver.recv_timeout(Duration::from_secs(30)).expect("the live session never ended");
+        assert!(run.completed.status.success());
+        assert_eq!(fs::read_to_string(&log).unwrap(), "te: 1\nte: 1\n");
     }
 
     #[test]

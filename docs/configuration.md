@@ -171,6 +171,27 @@ With `run.tests_between_sessions` on, the red lines of the tests go to the next 
 
 `run.allowed_checks` passes `--allowedTools` rules such as `Bash(cargo test -q)` to build sessions only; plan and review sessions never get them. It matters most with `run.permission_mode` set to `acceptEdits`, where a session could not run `make -s test` without it. In `auto` mode, Claude Code's own check usually lets these commands run.
 
+## prune
+
+Tool pruning hides the MCP tools a repository's sessions never use. [how-it-works.md](how-it-works.md#tool-pruning-and-command-facts) describes it.
+
+| Key | Default | Accepted values | What it changes |
+| --- | --- | --- | --- |
+| `prune.mode` | `"propose"` | `"propose"`, `"auto"`, `"off"` | `propose` names the rules once at session start and waits for `claude-shield prune apply`. `auto` writes them by itself once the repository's other sessions have been idle for an hour, or once the proposal has waited 24 hours. `off` neither proposes nor writes. |
+| `prune.protect` | `[]` | a list of patterns | Tools never proposed. `*` matches any run of characters and `?` one character, so `mcp__github__*` keeps every tool of that server. |
+
+Any other value of `prune.mode` reads as `propose`, so a typo never makes claude-shield write by itself. `claude-shield prune apply` works whatever the mode says. With `off`, sessions still register and are read while `facts.enabled` is true, so the evidence keeps growing, and the session start still names the rules in force.
+
+## facts
+
+| Key | Default | Accepted values | What it changes |
+| --- | --- | --- | --- |
+| `facts.enabled` | `true` | `true`, `false` | Whether claude-shield learns command facts and adds them to the start of each session. |
+
+With `facts.enabled` false, nothing new is learned and no session gets a fact. With both `prune.mode` set to `off` and `facts.enabled` false, session starts register nothing, and those sessions never count, even after you turn a mechanism back on.
+
+Both mechanisms also stay out of a repository when `project.auto_init` is false and its main checkout has no `.claude-shield/` folder yet, and while TokenEconomizer is on in Claude Code.
+
 ## cleanup
 
 | Key | Default | Accepted values | What it changes |
@@ -187,5 +208,6 @@ The cleanup runs at session start, at most once a day per project, and only when
 | `tools.rtk` | `true` | `true`, `false` | Whether the install offers rtk, which compresses command output. It installs with cargo at a pinned commit, then `rtk init --global --auto-patch` adds its hook to `~/.claude/settings.json`, writes `~/.claude/RTK.md` and adds an `@RTK.md` line to `~/.claude/CLAUDE.md`. |
 | `tools.graphify` | `true` | `true`, `false` | Whether the install offers graphify, which builds the code map, through uv or pipx. `false` also turns the code map off. |
 | `tools.caveman` | `true` | `true`, `false` | Whether the install offers caveman, which gives shorter answers and token tracking, through npm. |
+| `tools.tokeneconomizer` | `true` | `true`, `false` | Whether the install offers TokenEconomizer, which hides the tools a repository never uses and redirects a session that loops. It is cloned at a pinned commit and added as a Claude Code plugin, and only a typed yes adds it, even with `--with-tools`: its loop judge makes billed model calls. |
 
-A tool set to `false` is skipped by the install, even with `--with-tools`. These keys never remove a tool: the uninstall leaves the tools in place and prints how to remove each one. `claude-shield update --tools` upgrades graphify and caveman whenever they are installed.
+A tool set to `false` is skipped by the install, even with `--with-tools`. These keys never remove a tool: the uninstall leaves the tools in place and prints how to remove each one. `claude-shield update --tools` upgrades graphify and caveman whenever they are installed, and moves a TokenEconomizer that claude-shield installed to its pinned commit.

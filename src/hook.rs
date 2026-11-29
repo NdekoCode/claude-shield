@@ -7,21 +7,26 @@
 use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
-use std::panic;
+use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
 
 use regex::Regex;
 use serde_json::{json, Map, Value};
 
 use crate::commands;
 use crate::config::load_config_safe;
+use crate::deny_rules;
 use crate::error::Result;
 use crate::fail;
+use crate::facts;
 use crate::jsonio::{read_json_or, write_json_atomic};
 use crate::memory;
 use crate::paths;
 use crate::project;
+use crate::prune::{self, Mode, Pass, PruneState};
+use crate::repository;
 use crate::numeric::{self, Num};
 use crate::{json_value, strings, system};
 use crate::rules;
@@ -97,7 +102,7 @@ pub fn main(args: &[String]) -> u8 {
             Output::none()
         }
         Err(_) => {
-            let text = LAST_PANIC.lock().map(|last| last.clone()).unwrap_or_default();
+            let text = last_panic();
             log_error(&format!("panic: {text}"));
             Output::none()
         }
@@ -105,6 +110,11 @@ pub fn main(args: &[String]) -> u8 {
     let _ = io::stdout().write_all(output.stdout.as_bytes());
     let _ = io::stderr().write_all(output.stderr.as_bytes());
     output.code
+}
+
+fn last_panic() -> String {
+    let last = LAST_PANIC.lock().map(|last| last.clone());
+    last.unwrap_or_default()
 }
 
 fn log_error(text: &str) {
@@ -481,6 +491,260 @@ fn workspace_context(cwd: &Path, config: &Value, auto_init: bool) -> Result<Proj
     Ok(ProjectContext { base: workspace, text: Some(text), is_workspace: true })
 }
 
+/// Runs a part of the SessionStart that must never fail the hook: an error or a panic is logged
+/// under `what`, and the session starts without that part.
+fn guarded<T>(what: &str, work: impl FnOnce() -> Result<T>) -> Option<T> {
+    let outcome = panic::catch_unwind(AssertUnwindSafe(work));
+    match outcome {
+        Ok(Ok(value)) => Some(value),
+        Ok(Err(error)) => {
+            log_error(&format!("{what}: {error}"));
+            None
+        }
+        Err(_) => {
+            let text = last_panic();
+            log_error(&format!("{what} panic: {text}"));
+            None
+        }
+    }
+}
+
+const REPOSITORY_READING: &str = "repository reading";
+const TOOL_PRUNING: &str = "tool pruning";
+const GIVING_BACK: &str = "tool pruning give-back";
+const COMMAND_FACTS: &str = "command facts";
+
+fn in_force_line(state: &PruneState) -> Option<String> {
+    let hidden = prune::applied_rules(state);
+    if hidden.is_empty() {
+        return None;
+    }
+    let names: Vec<String> = hidden.into_iter().collect();
+    Some(rules::prune_in_force(&names))
+}
+
+fn in_force_lines(state: &PruneState) -> Vec<String> {
+    let line = in_force_line(state);
+    line.into_iter().collect()
+}
+
+/// The in-force line from a plain read of the state, for a session that does not register.
+fn in_force_only(main: &Path) -> Result<Vec<String>> {
+    let state = prune::load(main)?;
+    let line = in_force_line(&state);
+    Ok(line.into_iter().collect())
+}
+
+/// The repository whose shared state a SessionStart uses, and which mechanisms are on there.
+struct RepositoryScope {
+    main: PathBuf,
+    settings: prune::Settings,
+    facts_on: bool,
+    /// TokenEconomizer runs in Claude Code's sessions: both mechanisms step aside.
+    steps_aside: bool,
+}
+
+/// None where a SessionStart touches no repository state: in a session of `claude-shield run`,
+/// outside git, in a repository at HOME (whose state folder would be ~/.claude-shield itself), and
+/// with `project.auto_init` false in a repository without a state folder yet, since that setting
+/// means claude-shield creates no file there by itself.
+fn repository_scope(config: &Value, cwd: &Path) -> Result<Option<RepositoryScope>> {
+    if is_headless() {
+        return Ok(None);
+    }
+    let Some(main) = repository::main_checkout(cwd) else {
+        return Ok(None);
+    };
+    if !project::is_initializable(&main)? {
+        return Ok(None);
+    }
+    let auto_init = auto_init_on(config)?;
+    let state_dir = repository::state_dir(&main);
+    let has_state = system::is_dir(&state_dir);
+    let keeps_out = !auto_init && !has_state;
+    if keeps_out {
+        return Ok(None);
+    }
+    let settings = prune::settings(config);
+    let facts_on = facts::enabled(config);
+    let steps_aside = prune::tokeneconomizer_prunes()?;
+    Ok(Some(RepositoryScope { main, settings, facts_on, steps_aside }))
+}
+
+/// A session registered in its repository, with the pass that read the quiet sessions.
+struct Registered {
+    id: String,
+    current: PathBuf,
+    now: f64,
+    pass: Pass,
+}
+
+/// Registers the session and reads the quiet ones while either mechanism is on, since both learn
+/// from the same reading. None with both off, when the event names no session or transcript, or
+/// while another session holds the lock.
+fn register(data: &Value, cwd: &Path, scope: &RepositoryScope) -> Result<Option<Registered>> {
+    let prune_on = scope.settings.mode != Mode::Off;
+    let registers = prune_on || scope.facts_on;
+    if !registers {
+        return Ok(None);
+    }
+    let Some(current) = project::find_git_root(cwd)? else {
+        return Ok(None);
+    };
+    let id = json_value::field_text_or(data.get("session_id"), "");
+    let transcript = json_value::field_text_or(data.get("transcript_path"), "");
+    let incomplete = id.is_empty() || transcript.is_empty();
+    if incomplete {
+        return Ok(None);
+    }
+    let now = system::unix_time();
+    let transcript = PathBuf::from(transcript);
+    let pass = prune::register_and_read(&scope.main, &id, &transcript, now, &prune::READ_BUDGET)?;
+    let Some(pass) = pass else {
+        return Ok(None);
+    };
+    Ok(Some(Registered { id, current, now, pass }))
+}
+
+/// The tool pruning lines: a new proposal once, auto mode's write, and the in-force line. A session
+/// that did not register, or runs with `prune.mode: off`, gets the in-force line only.
+fn session_pruning(scope: &RepositoryScope, registered: Option<Registered>) -> Result<Vec<String>> {
+    let Some(registered) = registered else {
+        return in_force_only(&scope.main);
+    };
+    let Registered { id, current, now, mut pass } = registered;
+    let settings = &scope.settings;
+    if settings.mode == Mode::Off {
+        let line = in_force_line(&pass.state);
+        return Ok(line.into_iter().collect());
+    }
+    let main = &scope.main;
+    let checkouts = [main.as_path(), current.as_path()];
+    let proposal = deny_rules::open_proposal(&pass.state, &settings.protect, &checkouts);
+    prune::update_pending(&mut pass.state, &proposal, now);
+    // TokenEconomizer is off now, so a later give-back counts its day from when it is seen on again.
+    pass.state.tokeneconomizer_seen = None;
+    let auto = settings.mode == Mode::Auto;
+    let writes_now = auto && prune::may_write(&pass.state, &id, now);
+    let mut written = false;
+    if writes_now {
+        let target = AutoTarget { main, current: &current, protect: &settings.protect };
+        written = write_by_itself(&target, &mut pass.state, &proposal, now)?;
+    }
+    let mut lines = Vec::new();
+    let announces = !written && prune::is_new(&pass.state, &proposal);
+    if announces {
+        lines.push(rules::prune_proposal(&proposal, auto));
+        prune::mark_announced(&mut pass.state, &proposal);
+    }
+    prune::save(main, &pass.state)?;
+    lines.extend(in_force_line(&pass.state));
+    Ok(lines)
+}
+
+/// With TokenEconomizer on, the rules claude-shield wrote here go back, so one repository never
+/// keeps two deny lists. They wait for the other registered sessions to be quiet, or for a day, and
+/// the in-force line names them until then. A repository where claude-shield holds no rule is
+/// neither locked nor written.
+fn give_back(data: &Value, cwd: &Path, main: &Path) -> Result<Vec<String>> {
+    let known = prune::load(main)?;
+    let hidden = prune::applied_rules(&known);
+    if hidden.is_empty() {
+        return Ok(Vec::new());
+    }
+    let pass = prune::open(main, Duration::ZERO)?;
+    let Some(mut pass) = pass else {
+        return Ok(in_force_lines(&known));
+    };
+    let state = &mut pass.state;
+    let hidden = prune::applied_rules(state);
+    if hidden.is_empty() {
+        return Ok(Vec::new());
+    }
+    let id = json_value::field_text_or(data.get("session_id"), "");
+    let now = system::unix_time();
+    prune::note_tokeneconomizer(state, now);
+    let gives_back = prune::may_give_back(state, &id, now);
+    if !gives_back {
+        prune::save(main, state)?;
+        return Ok(in_force_lines(state));
+    }
+    let current = project::find_git_root(cwd)?;
+    let index = deny_rules::index_path();
+    let outcome = deny_rules::restore_everywhere(main, state, current.as_deref(), &hidden, false, &index)?;
+    for refusal in &outcome.refused {
+        log_error(&format!("{GIVING_BACK}: {refusal}"));
+    }
+    let all_clean = outcome.refused.is_empty();
+    if !all_clean {
+        return Ok(in_force_lines(state));
+    }
+    prune::gave_back(state, &hidden);
+    prune::save(main, state)?;
+    Ok(vec![rules::PRUNE_GIVEN_BACK.to_string()])
+}
+
+/// What a SessionStart adds from its repository's shared state.
+#[derive(Default)]
+struct RepositoryNotes {
+    /// The command facts block, which goes with the project text.
+    facts: Option<String>,
+    pruning: Vec<String>,
+}
+
+/// The reading saves each session's new offset at once, so the facts learn from it before any
+/// pruning step can fail. Each mechanism fails alone, and the facts block comes from a plain read,
+/// so it shows while the lock is busy too.
+fn repository_notes(data: &Value, config: &Value, cwd: &Path) -> RepositoryNotes {
+    let scope = guarded(REPOSITORY_READING, || repository_scope(config, cwd));
+    let Some(Some(scope)) = scope else {
+        return RepositoryNotes::default();
+    };
+    if scope.steps_aside {
+        let given_back = guarded(GIVING_BACK, || give_back(data, cwd, &scope.main));
+        let pruning = given_back.unwrap_or_default();
+        return RepositoryNotes { facts: None, pruning };
+    }
+    let registered = guarded(REPOSITORY_READING, || register(data, cwd, &scope));
+    let registered = registered.flatten();
+    let reads = registered.as_ref().map(|registered| registered.pass.reads.as_slice());
+    if let (true, Some(reads)) = (scope.facts_on, reads) {
+        guarded(COMMAND_FACTS, || facts::learn_and_save(&scope.main, reads));
+    }
+    let pruning = guarded(TOOL_PRUNING, || session_pruning(&scope, registered));
+    let pruning = pruning.unwrap_or_default();
+    let mut notes = RepositoryNotes { facts: None, pruning };
+    if scope.facts_on {
+        let block = guarded(COMMAND_FACTS, || facts::session_block(&scope.main));
+        notes.facts = block.flatten();
+    }
+    notes
+}
+
+/// Where auto mode writes, and what it never proposes.
+struct AutoTarget<'a> {
+    main: &'a Path,
+    current: &'a Path,
+    protect: &'a [String],
+}
+
+/// Auto mode: writes the proposal into the main checkout's file and, from another checkout, into
+/// that one's too. A refused file is logged; when nothing could be written, the caller names the
+/// proposal instead. Returns whether any rule was written.
+fn write_by_itself(target: &AutoTarget, state: &mut PruneState, proposal: &[prune::ProposedRule], now: f64) -> Result<bool> {
+    let rules = prune::rule_names(proposal);
+    let index = deny_rules::index_path();
+    let outcome = deny_rules::apply_everywhere(target.main, state, target.current, &rules, &index)?;
+    for refusal in &outcome.refused {
+        log_error(&format!("tool pruning: {refusal}"));
+    }
+    let checkouts = [target.main, target.current];
+    let rest = deny_rules::open_proposal(state, target.protect, &checkouts);
+    prune::update_pending(state, &rest, now);
+    let wrote = !outcome.rules.is_empty();
+    Ok(wrote)
+}
+
 fn on_session_start(data: &Value, config: &Value) -> Result<Output> {
     let source = json_value::field_text_or(data.get("source"), "startup");
     let cwd = event_cwd(data)?;
@@ -488,6 +752,7 @@ fn on_session_start(data: &Value, config: &Value) -> Result<Output> {
     let context = project_context(&cwd, config)?;
     let base = &context.base;
     parts.extend(context.text.clone().filter(|text| !text.is_empty()));
+    let facts_place = parts.len();
     let epic_title = memory::epic_title(base)?;
     if let Some(title) = epic_title.filter(|title| !title.is_empty()) {
         parts.push(rules::epic_notice(&title));
@@ -496,6 +761,13 @@ fn on_session_start(data: &Value, config: &Value) -> Result<Output> {
         parts.push(rules::epic_task_notice(number, total, &task));
     }
     parts.extend(project::handoff_notice(base, &source)?);
+    // Kept after the notices that can fail the hook: the pass marks a new proposal as announced,
+    // and a hook that fails after it loses that line for good.
+    let repository = repository_notes(data, config, &cwd);
+    if let Some(block) = repository.facts {
+        parts.insert(facts_place, block);
+    }
+    parts.extend(repository.pruning);
     let continues_after_clear = source == "clear" && project::handoff_is_fresh(base)?;
     if continues_after_clear {
         memory::stamp_handoff(base, &[])?;

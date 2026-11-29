@@ -12,8 +12,11 @@ use crate::config::{active_profile, load_config};
 use crate::error::{Error, Result};
 use crate::jsonio::read_json_or;
 use crate::project::Stack;
-use crate::tools::{self, Stdin};
-use crate::{assets, hints, install, json_value, memory, numeric, paths, project, savings, settings_file, strings, system, transcript};
+use crate::tools::{self, Found, Stdin};
+use crate::{
+    assets, deny_rules, hints, install, json_value, memory, numeric, paths, project, prune, repository, savings, settings_file, strings, system,
+    tokeneconomizer, transcript,
+};
 
 const OK: &str = "OK";
 const WARN: &str = "WARN";
@@ -172,18 +175,25 @@ fn newer_first(left: &(f64, PathBuf), right: &(f64, PathBuf)) -> Ordering {
     order.unwrap_or(Ordering::Equal)
 }
 
-/// The starting context: tokens of the first reply in the latest local session for this folder,
-/// from the newest of its 5 newest transcripts that holds one.
-fn base_context(cwd: &Path) -> Result<Option<i64>> {
+/// The 5 newest transcripts of Claude Code's folder for `cwd`, newest first; none when it has no
+/// folder.
+fn recent_transcripts(cwd: &Path) -> Result<Vec<PathBuf>> {
     let resolved = system::realpath(cwd)?;
     let slug = project_slug(&resolved);
     let folder = paths::claude_projects_dir().join(slug);
     if !system::is_dir(&folder) {
-        return Ok(None);
+        return Ok(Vec::new());
     }
-    let transcripts = newest_first(jsonl_entries(&folder))?;
-    for path in transcripts.iter().take(NEWEST_TRANSCRIPTS) {
-        let usage = transcript::first_usage(path)?;
+    let mut transcripts = newest_first(jsonl_entries(&folder))?;
+    transcripts.truncate(NEWEST_TRANSCRIPTS);
+    Ok(transcripts)
+}
+
+/// The starting context: tokens of the first reply in the latest local session for this folder,
+/// from the newest of its 5 newest transcripts that holds one.
+fn base_context(cwd: &Path) -> Result<Option<i64>> {
+    for path in recent_transcripts(cwd)? {
+        let usage = transcript::first_usage(&path)?;
         if let Some(found) = usage {
             return Ok(Some(found.tokens));
         }
@@ -455,10 +465,13 @@ fn check_noise_guard(report: &mut Report, settings: &Map<String, Value>, config:
 }
 
 fn check_tools(report: &mut Report, settings: &Map<String, Value>) {
-    for (name, found, purpose, manual) in tools::status() {
+    for (tool, found) in tools::status(settings) {
+        let name = tool.name;
         match found {
-            Some(path) => report.add(OK, format!("{name}: {}.", path.display())),
-            None => report.add(WARN, format!("{name} is not installed ({purpose}). Install: {manual}")),
+            Some(Found::Program(path)) => report.add(OK, format!("{name}: {}.", path.display())),
+            Some(Found::Plugin { on: true, .. }) => report.add(OK, format!("{name}: enabled in Claude Code.")),
+            Some(Found::Plugin { key, on: false }) => report.add(WARN, format!("{name} is turned off in Claude Code. To turn it on: claude plugin enable {key}")),
+            None => report.add(WARN, format!("{name} is not installed ({}). Install: {}", tool.purpose, tool.manual)),
         }
     }
     let rtk_found = system::which("rtk").is_some();
@@ -477,6 +490,24 @@ fn check_tools(report: &mut Report, settings: &Map<String, Value>) {
                 "{enabled} plugins are on. Each one adds the descriptions of its skills and agents to every message: \
                  turn off the ones you do not use."
             ),
+        );
+    }
+}
+
+/// What keeps a TokenEconomizer that is on from doing its work. Both fail silently in sessions.
+fn check_tokeneconomizer(report: &mut Report, settings: &Map<String, Value>) {
+    if !tokeneconomizer::is_present(settings) {
+        return;
+    }
+    if !tokeneconomizer::has_python() {
+        report.add(WARN, "tokeneconomizer does nothing without Python 3.10 or later, and none was found. Install one, then start a new Claude Code session.");
+    }
+    let catalog = tokeneconomizer::catalog_path(settings);
+    if !system::exists(&catalog) {
+        report.add(
+            WARN,
+            "tokeneconomizer has no catalog of Claude Code's tools yet, so its pruning never weighs the tools loaded into every session. \
+             To record it, run /tokeneconomizer:toolprune refresh-catalog in Claude Code.",
         );
     }
 }
@@ -508,6 +539,87 @@ fn check_tool_search(report: &mut Report, settings: &Map<String, Value>) {
              the definition of every MCP tool goes with every message. Remove it if nothing else needs it.",
         );
     }
+}
+
+/// The newest of the recent transcripts here that holds a model reply: the transcript of a session
+/// that just started is still empty. An unreadable transcript is skipped.
+fn newest_replied_transcript(cwd: &Path) -> Result<Option<PathBuf>> {
+    for path in recent_transcripts(cwd)? {
+        let Ok(replies) = transcript::reply_count(&path) else {
+            continue;
+        };
+        if replies > 0 {
+            return Ok(Some(path));
+        }
+    }
+    Ok(None)
+}
+
+/// Tool pruning learns which tools a session loads from its `api-request-shape` lines, which Claude
+/// Code writes since 2.1.295 and does not document: a session without them shows none.
+fn check_tool_list(report: &mut Report, cwd: &Path) -> Result<()> {
+    let Some(path) = newest_replied_transcript(cwd)? else {
+        return Ok(());
+    };
+    let Ok(reading) = transcript::read_session(&path, 0) else {
+        return Ok(());
+    };
+    if reading.has_tool_list {
+        return Ok(());
+    }
+    let shown = path.display();
+    report.add(
+        WARN,
+        format!(
+            "The newest session here has no tool list in its transcript ({shown}), so tool pruning cannot see \
+             which MCP tools sessions load. Before Claude Code 2.1.295, update Claude Code; on a newer one, its \
+             transcript format changed and claude-shield needs an update."
+        ),
+    );
+    Ok(())
+}
+
+/// Where tool pruning can run: what claude-shield hides and proposes in this repository, or that it
+/// steps aside for TokenEconomizer. The state is only read, so doctor never creates the state folder.
+fn check_prune(report: &mut Report, cwd: &Path, config: &Value, settings: &Map<String, Value>) -> Result<()> {
+    let Some(main) = repository::main_checkout(cwd) else {
+        return Ok(());
+    };
+    if !project::is_initializable(&main)? {
+        return Ok(());
+    }
+    if tokeneconomizer::is_present(settings) {
+        report.add(
+            OK,
+            "TokenEconomizer handles tool pruning here, so claude-shield's tool pruning and command facts are off.",
+        );
+        return Ok(());
+    }
+    check_tool_list(report, cwd)?;
+    let state = match prune::load(&main) {
+        Ok(state) => state,
+        Err(error) => {
+            let shown = prune::state_path(&main);
+            report.add(
+                WARN,
+                format!(
+                    "Tool pruning: {} cannot be read ({error}), so nothing new is hidden or proposed here until \
+                     it is fixed.",
+                    shown.display()
+                ),
+            );
+            return Ok(());
+        }
+    };
+    let settings = prune::settings(config);
+    let current = project::find_git_root(cwd)?;
+    let current = current.unwrap_or_else(|| main.clone());
+    let checkouts = [main.as_path(), current.as_path()];
+    let hidden = prune::applied_rules(&state).len();
+    let proposal = deny_rules::open_proposal(&state, &settings.protect, &checkouts);
+    let proposed = proposal.len();
+    report.add(OK, format!("Tool pruning: {hidden} hidden, {proposed} proposed. `claude-shield prune` names them."));
+    Ok(())
 }
 
 /// The stack names joined with ", ", or "no known manifest" when there are none.
@@ -658,8 +770,10 @@ pub fn run(cwd: &Path) -> Result<(String, i32)> {
     check_install(&mut report, &settings)?;
     check_models(&mut report, &settings, &config)?;
     check_tools(&mut report, &settings);
+    check_tokeneconomizer(&mut report, &settings);
     check_noise_guard(&mut report, &settings, &config)?;
     check_tool_search(&mut report, &settings);
+    check_prune(&mut report, cwd, &config, &settings)?;
     check_project(&mut report, cwd, &config)?;
     check_errors_log(&mut report);
     check_savings(&mut report);

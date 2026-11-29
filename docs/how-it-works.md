@@ -94,6 +94,77 @@ A command passes as it is when it already pipes or redirects its output, uses a 
 
 With rtk, this guard is off by default: `guards.noise_guard` set to `auto` turns it on only when rtk's hook is missing from `~/.claude/settings.json`, checked when you install or update. `on` and `off` force it either way.
 
+## Tool pruning and command facts
+
+Claude Code sends the definition of every MCP tool a session loads with each request. claude-shield finds the MCP tools a repository's sessions load and never use, and hides them once you agree. From the same reading it learns which spelling of a failing command works in the repository. Both run in the SessionStart hook, with no model call and no other hook.
+
+### Reading sessions
+
+A repository is the unit. claude-shield finds the main checkout from any worktree by reading git's own files, and every checkout shares one state: `.claude-shield/prune.json` in the main checkout. Outside a git repository, and in a repository at your home folder, neither mechanism runs.
+
+Each session start registers its session there. Then it reads the other registered sessions whose transcript has not changed for an hour, each from where its last reading stopped, so a resumed session is read on later. One session start reads 10 sessions at most and stops after about 2 seconds; the rest waits for the next one. A lock file, `prune.lock`, keeps two session starts from updating the state at once: when it is taken, the second one skips the reading instead of waiting. A registered session whose transcript does not exist yet stays registered, and every session leaves the list 30 days after it registered.
+
+From each transcript, claude-shield takes:
+
+- the tools the session loaded: every tool its `api-request-shape` lines list, plus the deferred tools its `deferred_tools_delta` lines add and remove;
+- the tools it used, its subagents' calls included;
+- the prompts you typed, without slash commands, `!` commands, their output, compaction summaries, interruptions and notifications;
+- its one-segment Bash calls, with their exit code and error text, for the facts.
+
+`api-request-shape` and `deferred_tools_delta` are lines Claude Code writes since 2.1.295 and does not document. A session without them still gives its deferred and used tools. `claude-shield doctor` warns when the newest session of the current folder has no tool list.
+
+Nothing is imported: a repository starts from zero with its first session after the install. Sessions of a headless run are never registered.
+
+### The evidence rule
+
+Only MCP tools are candidates. Claude Code's built-in tools are never hidden: a prompt or a skill can ask for one any day, and their list changes with each Claude Code release. The desktop app's `mcp__ccd_*` tools stay too, since its task list and turn wrap-up run through them, and so does every tool that matches a pattern of `prune.protect`.
+
+A candidate is proposed when no session claude-shield saw in the repository used it, and it sat unused over at least 10 prompts across at least 2 sessions, or over 5 sessions. A tool listed anywhere in a session counts as unused over all of that session's prompts. When every tool of a server qualifies, the rule names the server, such as `mcp__vercel`, so a tool the server adds later is hidden too. Otherwise each tool gets its own rule. The tokens a rule saves are the bytes of its tools' definitions divided by 4.
+
+A rule that a deny list already covers, yours or claude-shield's, and a rule you gave back are never proposed.
+
+### Proposing and writing
+
+With `prune.mode` set to `propose`, the default, a session start adds one line when the proposal holds a rule no earlier line named. It lists the 8 rules that cost the most, each with its tokens, says how many more `claude-shield prune` shows, and tells Claude to pass on, once, that you can type `claude-shield prune apply` in a terminal. Claude cannot run it: its shell may not write the settings file, and hiding tools needs your yes.
+
+With `prune.mode` set to `auto`, the session start writes the rules by itself when the repository is quiet: every other registered session's transcript unchanged for an hour and fully read. A proposal that has waited 24 hours is written even while the repository is busy. The wait is there because the tool list is part of every request: a conversation resumed after the change sends its whole history to the prompt cache again, at full price. `off` stops the proposals and the writes, and the reading goes on while the facts are on.
+
+While rules are in force, every session start adds a line that names the hidden tools, 8 at most and then "and N more", with `claude-shield prune restore` to get them back.
+
+### Where the rules go
+
+Rules are bare names in `permissions.deny` of the main checkout's `.claude/settings.local.json`, and of the current checkout's file when the session or the command runs in another worktree. The Claude desktop app copies the main checkout's file into each worktree it creates, so a new desktop worktree starts with the rules. A worktree made with `git worktree add` gets no copy: it holds the rules once `prune apply` or auto mode runs there.
+
+A rule written during a session start applies from the next session on: the session that starts has already loaded its settings.
+
+claude-shield records each name it adds, per file, before it writes the file, and only ever removes those. A name already in the list is not recorded, and the entries you wrote are never touched. It refuses, with one line and no change, a file that is not a JSON object, a file git tracks, and a symlink. When it creates the file, it adds `/.claude/settings.local.json` to `.git/info/exclude` unless git already ignores it, so `git status` stays clean. Every write goes to a temporary file first, which then replaces the old one.
+
+`claude-shield prune restore` removes the recorded names from the file of every checkout that `git worktree list` names, desktop copies included, and marks them kept: never proposed again in that repository. `claude-shield prune restore --all` does it in every repository listed in `~/.claude-shield/prune-repos.json`, the list of repositories where claude-shield wrote rules.
+
+### Command facts
+
+A fact comes from one session: a Bash command fails with an environment error, then a later command runs the same program spelled another way and succeeds.
+
+- Only a command of one segment counts, optionally after `cd DIR &&`. In a chain or a pipe, the transcript marks only the last exit code, so the part that failed is unknown. The quieter form the noise guard suggests, `set -o pipefail; <command> 2>&1 | tail -n 40`, counts as the command itself.
+- The program is the word after `cd DIR &&` and the launchers `npx`, `uv run`, `poetry run`, `pipenv run`, `bundle exec`, `pnpm exec` and `python -m`. `python3` and `python3.12` count as `python`. The spelling is the command up to and including the program, shown with `…` for its arguments.
+- Only environment errors count: exit code 127 or "command not found" ("is not recognized as" on Windows), "No module named" or `ModuleNotFoundError`, "Cannot find module", and exit code 126 or "permission denied" on the program. A test failure, a compile error, a hook refusal or an error printed by rtk never counts.
+- A command with `VAR=value` in front of the program never counts, since the value may be a secret the fact would leave out. Nor does a spelling over 80 characters or one that holds quotes, `$` or a backtick.
+
+A fact becomes active once 3 sessions show the same repair, and retires once its failing spelling works as typed in 2 sessions after its last confirmation. A session gets the first active facts that fit in 4 facts and 600 characters, header included, right after the project lines:
+
+```text
+Command facts (learned by claude-shield from earlier sessions here):
+- `pytest …` fails here with command not found; `uv run pytest …` works.
+```
+
+The facts live in `.claude-shield/facts.json` of the main checkout. `claude-shield facts` lists them, and `claude-shield facts forget <number>` drops one for good.
+
+### When TokenEconomizer is on
+
+TokenEconomizer is a Claude Code plugin that prunes tools by itself. While it is turned on in `~/.claude/settings.json`, a session start registers, reads, learns, proposes and writes nothing for either mechanism, and adds no facts and no proposal. `claude-shield prune`, `prune apply`, `facts` and `facts forget` print one line instead. The rules claude-shield wrote earlier go back, so one repository never keeps two deny lists. They go at the first session start where the other registered sessions are quiet, or 24 hours after claude-shield first found TokenEconomizer on, and that session start says so in one line. Until then, the line that names the hidden tools still shows. They are not marked kept, so they can be proposed again if you turn TokenEconomizer off. `claude-shield prune restore` keeps working.
+
+The ideas and thresholds of both mechanisms come from [microsoft/TokenEconomizer](https://github.com/microsoft/TokenEconomizer), under the MIT license. No code was copied.
+
 ## Headless runs
 
 Interactive Claude Code cannot clear its own context. `claude-shield run "<task>"` does the work in short, fresh sessions through `claude -p` instead. It needs a git repository or a workspace, and the `claude` command in your terminal must be logged in. Headless sessions run in Claude Code's `auto` permission mode (`run.permission_mode`).
@@ -121,6 +192,7 @@ A run allows 13 build sessions (`run.max_rotations`, 12, plus one), and the repa
 
 - It never commits, pushes, or starts `/ship` or `/steward`. Type `/code-review` and `/ship` yourself when the branch is ready.
 - It never does what cannot be undone: pushing, deleting data, paying, writing to someone. Those go under `## Needs you`, and the run asks you.
+- It never lets TokenEconomizer act in its sessions. Each one gets `TE_DISABLE=1`, so the plugin's pruning never counts a run's sessions and its loop judge makes no model calls outside the run's budget.
 - Its sessions get no advisor rule and an empty `advisorModel`, so with the shipped profiles a run never uses Fable. Claude Code's model docs say Fable can bill usage credits instead of your plan's limits, and that `claude -p` bills it without asking.
 
 ### Quick tasks

@@ -3,6 +3,7 @@ use serde_json::Value;
 use crate::error::Result;
 use crate::fail;
 use crate::numeric::{self, Num};
+use crate::prune::ProposedRule;
 use crate::{json_value, strings};
 
 const SESSION_RULES: &str = include_str!("../templates/rules/session-rules.md");
@@ -248,6 +249,71 @@ pub fn noise_message(command: &str, suggestion: &str) -> Result<String> {
     Ok(text)
 }
 
+/// How many hidden rules the in-force line names before "and N more".
+const IN_FORCE_NAMES: usize = 8;
+
+/// The SessionStart line of a new tool pruning proposal. The model's own shell cannot write the
+/// settings file, and hiding tools needs the person's yes, so the person runs the command. In auto
+/// mode the line says the rules come by themselves once the repository is quiet.
+pub fn prune_proposal(proposal: &[ProposedRule], auto: bool) -> String {
+    let mut total = 0;
+    let mut items = Vec::new();
+    for rule in proposal {
+        total += rule.tokens;
+        let room_left = items.len() < IN_FORCE_NAMES;
+        if room_left {
+            items.push(format!("{} ({} tokens)", rule.rule, rule.tokens));
+        }
+    }
+    let mut listed = items.join(", ");
+    let more = proposal.len() - items.len();
+    if more > 0 {
+        // A server with one used tool lists its others one by one: on real transcripts the full
+        // line reached 25,000 characters.
+        let rest = format!(" and {more} more (`claude-shield prune` lists them all)");
+        listed.push_str(&rest);
+    }
+    let found = format!(
+        "claude-shield: MCP tools never used in this repository's sessions cost about {total} tokens on \
+         every request: {listed}."
+    );
+    if auto {
+        return format!(
+            "{found} claude-shield hides them by itself once the other sessions here have been idle for \
+             an hour. To hide them now, the person types `claude-shield prune apply` in a terminal."
+        );
+    }
+    format!(
+        "{found} To hide them from the next session on, the person types `claude-shield prune apply` in \
+         a terminal. Tell the person once; do not run it yourself."
+    )
+}
+
+/// The SessionStart line while claude-shield's deny rules are in force.
+pub fn prune_in_force(hidden: &[String]) -> String {
+    let mut shown = Vec::new();
+    for name in hidden.iter().take(IN_FORCE_NAMES) {
+        shown.push(name.as_str());
+    }
+    let mut listed = shown.join(", ");
+    let more = hidden.len() - shown.len();
+    if more > 0 {
+        let rest = format!(" and {more} more");
+        listed.push_str(&rest);
+    }
+    format!(
+        "claude-shield hides MCP tools this repository never used: {listed}. If a task needs one, the \
+         person types `claude-shield prune restore` in a terminal, and Claude Code loads them again \
+         from the next session on."
+    )
+}
+
+/// The SessionStart line once claude-shield gave its deny rules back because TokenEconomizer prunes
+/// tools by itself.
+pub const PRUNE_GIVEN_BACK: &str = "claude-shield gave back the MCP tools it hid in this repository, because TokenEconomizer \
+                                    now handles tool pruning: from the next session on, Claude Code loads them unless \
+                                    TokenEconomizer hides them.";
+
 pub fn compact_instructions(user_focus: Option<&Value>) -> String {
     let focus = match user_focus {
         Some(Value::String(text)) => strings::strip(text),
@@ -467,6 +533,45 @@ mod tests {
         for start in COWORK_DROPPED_RULES {
             assert!(has_rule_starting_with(&interactive, start), "no rule starts with {start:?}");
         }
+    }
+
+    #[test]
+    fn the_in_force_line_names_eight_rules_at_most() {
+        let few: Vec<String> = ["mcp__alpha", "mcp__beta__archive"].iter().map(|name| name.to_string()).collect();
+        let line = prune_in_force(&few);
+        assert!(line.contains("never used: mcp__alpha, mcp__beta__archive. If"), "{line}");
+        assert!(line.contains("`claude-shield prune restore`"), "{line}");
+        let many: Vec<String> = (1..=11).map(|number| format!("mcp__server{number}")).collect();
+        let line = prune_in_force(&many);
+        assert!(line.contains("mcp__server8 and 3 more."), "{line}");
+        assert!(!line.contains("mcp__server9"), "{line}");
+    }
+
+    #[test]
+    fn the_proposal_line_counts_tokens_per_rule_and_in_all() {
+        let rule = |name: &str, tokens: u64| ProposedRule {
+            rule: name.to_string(),
+            tools: vec![format!("{name}__tool")],
+            tokens,
+            sessions: 5,
+            prompts: 20,
+        };
+        let rules = [rule("mcp__alpha", 300), rule("mcp__delta", 45)];
+        for auto in [false, true] {
+            let line = prune_proposal(&rules, auto);
+            assert!(line.contains("about 345 tokens"), "{line}");
+            assert!(line.contains("mcp__alpha (300 tokens), mcp__delta (45 tokens)."), "{line}");
+            assert!(line.contains("`claude-shield prune apply`"), "{line}");
+            assert!(!line.contains("__tool"), "{line}");
+            assert_eq!(line.contains("by itself"), auto, "{line}");
+            assert!(!line.contains("more"), "{line}");
+        }
+        let names = (1..=11).map(|number| format!("mcp__server{number}"));
+        let many: Vec<ProposedRule> = names.map(|name| rule(&name, 10)).collect();
+        let line = prune_proposal(&many, false);
+        assert!(line.contains("about 110 tokens"), "{line}");
+        assert!(line.contains("mcp__server8 (10 tokens) and 3 more (`claude-shield prune` lists them all)."), "{line}");
+        assert!(!line.contains("mcp__server9"), "{line}");
     }
 
     fn has_rule_starting_with(text: &str, start: &str) -> bool {

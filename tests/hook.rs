@@ -856,3 +856,281 @@ mod misc_hook_test {
         assert_eq!(result.stdout, "");
     }
 }
+
+mod prune_and_facts_test {
+    use super::*;
+    use crate::common::prune::*;
+
+    /// Five sessions that never touched the idle tools, registered while fresh, then idle for two
+    /// hours.
+    fn idle_repo<'a>(sandbox: &'a Sandbox, extra_env: &[(&str, &str)]) -> PruneRepo<'a> {
+        let repo = PruneRepo::new(sandbox, "repo");
+        repo.add_sessions(5, extra_env);
+        age_all(sandbox, TWO_HOURS);
+        repo
+    }
+
+    fn assert_no_proposal(context: &str, why: &str) {
+        let line = line_with(context, APPLY_COMMAND);
+        assert!(line.is_none(), "{why}:\n{context}");
+    }
+
+    #[test]
+    fn session_start_proposes_then_auto_mode_writes_after_the_quiet_hour() {
+        let expected = sorted(&IDLE_RULES_GAMMA_PROTECTED);
+
+        // Propose, the default mode: one line, once, and nothing written.
+        let proposing = Sandbox::new();
+        proposing.write_config(&json!({"prune": {"protect": [PROTECTED_PATTERN]}}));
+        let repo = idle_repo(&proposing, &[]);
+        let context = repo.start(&repo.main);
+        assert_proposal(&context, &IDLE_RULES_GAMMA_PROTECTED);
+        let line = expect_line(&context, APPLY_COMMAND);
+        assert!(!line.contains("mcp__gamma"), "a protected server was proposed: {line}");
+        for checkout in [&repo.main, &repo.worktree] {
+            let file = local_settings(checkout);
+            assert!(!file.exists(), "propose mode wrote {}", file.display());
+        }
+        let state = repo.main.join(".claude-shield").join("prune.json");
+        assert!(state.exists(), "no {}", state.display());
+        let worktree_state = repo.worktree.join(".claude-shield").join("prune.json");
+        assert!(!worktree_state.exists(), "the worktree has its own {}", worktree_state.display());
+        let again = repo.start(&repo.worktree);
+        assert_no_proposal(&again, "the same proposal came twice");
+
+        // Auto mode in a quiet repository: the rules go into both checkouts when the session runs in
+        // the worktree, and git does not see the file.
+        let quiet = Sandbox::new();
+        quiet.write_config(&json!({"prune": {"mode": "auto", "protect": [PROTECTED_PATTERN]}}));
+        let repo = idle_repo(&quiet, &[]);
+        let context = repo.start(&repo.worktree);
+        for checkout in [&repo.main, &repo.worktree] {
+            let file = local_settings(checkout);
+            assert!(file.exists(), "auto mode did not write {}:\n{context}", file.display());
+            assert_eq!(deny_list(&file), expected, "{}", file.display());
+            let status = quiet.git(checkout, &["status", "--porcelain", "--untracked-files=all"]);
+            assert_eq!(status, "", "{}", checkout.display());
+        }
+        assert_in_force(&context, &IDLE_RULES_GAMMA_PROTECTED);
+        let later = repo.start(&repo.main);
+        assert_in_force(&later, &IDLE_RULES_GAMMA_PROTECTED);
+
+        // Auto mode while another session was active 5 minutes ago: it holds until that one is idle.
+        let busy = Sandbox::new();
+        busy.write_config(&json!({"prune": {"mode": "auto", "protect": [PROTECTED_PATTERN]}}));
+        let repo = PruneRepo::new(&busy, "repo");
+        repo.add_sessions(5, &[]);
+        let recent = repo.add_session(&repo.main, SESSION_FIXTURE, &[]);
+        age_all(&busy, TWO_HOURS);
+        age(&recent, FIVE_MINUTES);
+        repo.start(&repo.main);
+        let file = local_settings(&repo.main);
+        assert!(!file.exists(), "auto mode wrote while a session was active");
+        age_all(&busy, TWO_HOURS);
+        let context = repo.start(&repo.main);
+        assert!(file.exists(), "auto mode still holds once every session is idle:\n{context}");
+        assert_eq!(deny_list(&file), expected);
+    }
+
+    /// Sessions of `claude-shield run` stay out of the evidence, as they stay out of
+    /// TokenEconomizer's (TE_DISABLE=1).
+    #[test]
+    fn an_orchestrated_session_is_not_registered() {
+        let normal = Sandbox::new();
+        let repo = idle_repo(&normal, &[]);
+        let context = repo.start(&repo.main);
+        assert_proposal(&context, &IDLE_RULES);
+        let orchestrated = Sandbox::new();
+        let repo = idle_repo(&orchestrated, &[HEADLESS]);
+        let context = repo.start(&repo.main);
+        assert_no_proposal(&context, "orchestrated sessions counted");
+        assert!(!context.contains(FACTS_HEADER), "orchestrated sessions taught a fact:\n{context}");
+    }
+
+    /// `project.auto_init: false` means claude-shield creates no file in a repository by itself, so
+    /// its sessions count only once the state folder exists.
+    #[test]
+    fn auto_init_off_keeps_the_state_out_of_a_new_repository() {
+        let sandbox = Sandbox::new();
+        sandbox.write_config(&json!({"project": {"auto_init": false}}));
+        let repo = idle_repo(&sandbox, &[]);
+        let context = repo.start(&repo.main);
+        assert_no_proposal(&context, "auto_init false counted the sessions");
+        assert!(!context.contains(FACTS_HEADER), "auto_init false taught a fact:\n{context}");
+        repo.start(&repo.worktree);
+        let state_dir = repo.main.join(".claude-shield");
+        assert!(!state_dir.exists(), "auto_init false created {}", state_dir.display());
+
+        std::fs::create_dir_all(&state_dir).unwrap();
+        repo.add_sessions(5, &[]);
+        age_all(&sandbox, TWO_HOURS);
+        let context = repo.start(&repo.main);
+        assert_proposal(&context, &IDLE_RULES);
+    }
+
+    #[test]
+    fn session_start_injects_facts() {
+        let sandbox = Sandbox::new();
+        let repo = PruneRepo::new(&sandbox, "repo");
+        repo.add_sessions(2, &[]);
+        age_all(&sandbox, TWO_HOURS);
+        let after_two = repo.start(&repo.main);
+        assert!(!after_two.contains(FACT_TEXT), "a fact after two sessions:\n{after_two}");
+        repo.add_session(&repo.worktree, SESSION_FIXTURE, &[]);
+        age_all(&sandbox, TWO_HOURS);
+        let after_three = repo.start(&repo.worktree);
+        let header_at = after_three.find(FACTS_HEADER);
+        let header_at = header_at.unwrap_or_else(|| panic!("no facts block after three sessions:\n{after_three}"));
+        let fact_at = after_three.find(FACT_TEXT);
+        let fact_at = fact_at.unwrap_or_else(|| panic!("no fact after three sessions:\n{after_three}"));
+        assert!(header_at < fact_at, "the fact is not under its header:\n{after_three}");
+        let state = repo.main.join(".claude-shield").join("facts.json");
+        assert!(state.exists(), "no {}", state.display());
+        let worktree_state = repo.worktree.join(".claude-shield").join("facts.json");
+        assert!(!worktree_state.exists(), "the worktree has its own {}", worktree_state.display());
+
+        let listed = sandbox.cli_in(&repo.main, &["facts"]);
+        assert_eq!(listed.code, 0, "{}", listed.both());
+        let numbered = format!("1. {FACT_TEXT}");
+        assert!(listed.stdout.contains(&numbered), "{}", listed.stdout);
+        let forgotten = sandbox.cli_in(&repo.worktree, &["facts", "forget", "1"]);
+        assert_eq!(forgotten.code, 0, "{}", forgotten.both());
+        assert!(forgotten.stdout.contains("`pytest …`"), "{}", forgotten.stdout);
+        let empty = sandbox.cli_in(&repo.main, &["facts"]);
+        assert_eq!(empty.code, 0, "{}", empty.both());
+        assert!(empty.stdout.contains(NO_FACTS), "{}", empty.stdout);
+
+        // Forgotten for good: three more sessions with the same repair do not bring it back.
+        repo.add_sessions(3, &[]);
+        age_all(&sandbox, TWO_HOURS);
+        let after_forget = repo.start(&repo.main);
+        assert!(!after_forget.contains(FACT_TEXT), "a forgotten fact came back:\n{after_forget}");
+        assert!(!after_forget.contains(FACTS_HEADER), "{after_forget}");
+    }
+
+    #[test]
+    fn config_switches_turn_each_mechanism_off() {
+        // The pruning checks come first, so they can pass before command facts exist.
+        // facts.enabled false: no facts block, while pruning still counts.
+        let facts_off = Sandbox::new();
+        facts_off.write_config(&json!({"facts": {"enabled": false}}));
+        let repo = PruneRepo::new(&facts_off, "repo");
+        repo.add_sessions(3, &[]);
+        age_all(&facts_off, TWO_HOURS);
+        let context = repo.start(&repo.main);
+        assert_proposal(&context, &IDLE_RULES);
+        assert!(!context.contains(FACTS_HEADER), "facts.enabled false still injects facts:\n{context}");
+
+        // Both off: sessions are not even registered, so they never count once a mechanism is back.
+        let both_off = Sandbox::new();
+        both_off.write_config(&json!({"prune": {"mode": "off"}, "facts": {"enabled": false}}));
+        let repo = PruneRepo::new(&both_off, "repo");
+        repo.add_sessions(5, &[]);
+        age_all(&both_off, TWO_HOURS);
+        both_off.write_config(&json!({}));
+        let context = repo.start(&repo.main);
+        assert_no_proposal(&context, "sessions started with both mechanisms off were counted");
+        assert!(!context.contains(FACTS_HEADER), "sessions started with both mechanisms off taught a fact:\n{context}");
+
+        // prune.mode off: no proposal and no rule file, while facts still learn.
+        let prune_off = Sandbox::new();
+        prune_off.write_config(&json!({"prune": {"mode": "off"}}));
+        let repo = PruneRepo::new(&prune_off, "repo");
+        repo.add_sessions(3, &[]);
+        age_all(&prune_off, TWO_HOURS);
+        let context = repo.start(&repo.main);
+        assert_no_proposal(&context, "prune.mode off still proposes");
+        let file = local_settings(&repo.main);
+        assert!(!file.exists(), "prune.mode off wrote {}", file.display());
+        assert!(context.contains(FACT_TEXT), "prune.mode off stopped the facts:\n{context}");
+    }
+
+    #[track_caller]
+    fn assert_deny_lists(repo: &PruneRepo, expected: &[String]) {
+        for checkout in [&repo.main, &repo.worktree] {
+            let file = local_settings(checkout);
+            assert_eq!(deny_list(&file), expected, "{}", file.display());
+        }
+    }
+
+    /// TokenEconomizer prunes tools by itself. While it is on, SessionStart registers, reads,
+    /// proposes, writes and injects nothing, and the rules claude-shield wrote earlier go back once
+    /// the other sessions are idle, without being kept from later proposals.
+    #[test]
+    fn mechanisms_step_aside_when_tokeneconomizer_is_present() {
+        const TAKEN_BACK: &str = "mcp__delta";
+        let all_rules = sorted(&IDLE_RULES);
+
+        // Installed but turned off: tool pruning and facts run as usual.
+        let sandbox = Sandbox::new();
+        set_tokeneconomizer(&sandbox, false);
+        let repo = idle_repo(&sandbox, &[]);
+        let context = repo.start(&repo.main);
+        assert_proposal(&context, &IDLE_RULES);
+        assert!(context.contains(FACT_TEXT), "{context}");
+        let applied = sandbox.cli_in(&repo.worktree, &["prune", "apply"]);
+        assert_eq!(applied.code, 0, "{}", applied.both());
+        assert_deny_lists(&repo, &all_rules);
+
+        // Turned on while the session started above still looks active: its rules wait, and
+        // nothing new comes in.
+        set_tokeneconomizer(&sandbox, true);
+        let waiting = repo.start(&repo.main);
+        assert_in_force(&waiting, &IDLE_RULES);
+        assert!(line_with(&waiting, GIVEN_BACK).is_none(), "given back while a session was active:\n{waiting}");
+        assert_no_proposal(&waiting, "proposed while TokenEconomizer is on");
+        assert!(!waiting.contains(FACTS_HEADER), "facts injected while TokenEconomizer is on:\n{waiting}");
+        assert_deny_lists(&repo, &all_rules);
+
+        // The commands step aside too, while `prune restore` still gives a tool back for good.
+        let commands: [&[&str]; 3] = [&["prune"], &["prune", "apply"], &["facts"]];
+        for args in commands {
+            let result = sandbox.cli_in(&repo.main, args);
+            assert_eq!(result.code, 0, "{args:?}: {}", result.both());
+            assert!(result.stdout.contains(STEPPED_ASIDE), "{args:?}: {}", result.stdout);
+            assert_eq!(result.stdout.lines().count(), 1, "{args:?}: {}", result.stdout);
+        }
+        let doctor = sandbox.cli_in(&repo.main, &["doctor"]);
+        let row = expect_line(&doctor.stdout, DOCTOR_STEPPED_ASIDE);
+        assert!(row.starts_with("[OK]"), "{row}");
+        assert!(!doctor.stdout.contains("hidden,"), "doctor still counts rules:\n{}", doctor.stdout);
+        let restored = sandbox.cli_in(&repo.worktree, &["prune", "restore", TAKEN_BACK]);
+        assert_eq!(restored.code, 0, "{}", restored.both());
+        assert!(restored.stdout.contains(TAKEN_BACK), "{}", restored.stdout);
+
+        // Once every registered session is idle, the next SessionStart gives the rest back, once.
+        age_all(&sandbox, TWO_HOURS);
+        let given_back = repo.start(&repo.main);
+        expect_line(&given_back, GIVEN_BACK);
+        assert!(line_with(&given_back, RESTORE_COMMAND).is_none(), "{given_back}");
+        assert_deny_lists(&repo, &[]);
+        let after = repo.start(&repo.worktree);
+        assert!(line_with(&after, GIVEN_BACK).is_none(), "given back twice:\n{after}");
+        assert!(line_with(&after, RESTORE_COMMAND).is_none(), "{after}");
+
+        // Turned off again: the given-back tools are proposed again, unlike the one taken back.
+        set_tokeneconomizer(&sandbox, false);
+        let again = repo.start(&repo.main);
+        let rest: Vec<&str> = IDLE_RULES.into_iter().filter(|rule| *rule != TAKEN_BACK).collect();
+        assert_proposal(&again, &rest);
+        let proposal = expect_line(&again, APPLY_COMMAND);
+        assert!(!proposal.contains(TAKEN_BACK), "{proposal}");
+        assert!(again.contains(FACT_TEXT), "the facts did not come back:\n{again}");
+
+        // On from the start: its sessions are never registered, so they do not count once it is off.
+        let fresh = Sandbox::new();
+        set_tokeneconomizer(&fresh, true);
+        let repo = idle_repo(&fresh, &[]);
+        let context = repo.start(&repo.main);
+        assert_no_proposal(&context, "sessions counted while TokenEconomizer is on");
+        assert!(!context.contains(FACTS_HEADER), "{context}");
+        for name in ["prune.json", "facts.json"] {
+            let state = repo.main.join(".claude-shield").join(name);
+            assert!(!state.exists(), "{} written while TokenEconomizer is on", state.display());
+        }
+        set_tokeneconomizer(&fresh, false);
+        let context = repo.start(&repo.main);
+        assert_no_proposal(&context, "sessions started while TokenEconomizer was on were counted");
+        assert!(!context.contains(FACTS_HEADER), "{context}");
+    }
+}

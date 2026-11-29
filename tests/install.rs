@@ -113,7 +113,11 @@ impl Case {
         fs::create_dir_all(&claude_dir).unwrap();
         let shield_home = sandbox.home.join(".claude-shield");
         sandbox.install_fake_claude(&[json!({"result": "ok"})]);
-        Case { sandbox, claude_dir, shield_home }
+        let case = Case { sandbox, claude_dir, shield_home };
+        // A Python 3.10 on the machine running the tests would make every install offer
+        // TokenEconomizer; a test that wants one says so.
+        te_pythons(&case, 1);
+        case
     }
 
     fn with_user_settings() -> Case {
@@ -175,6 +179,60 @@ impl Case {
             assert_eq!(installed, template, "{name}");
         }
     }
+}
+
+/// The TokenEconomizer commit claude-shield pins.
+const TE_REV: &str = "7993da53b42288263e2837c96707a2fc30f90066";
+
+/// The folder claude-shield clones TokenEconomizer into.
+fn te_clone(case: &Case) -> PathBuf {
+    case.shield_home.join("tools/TokenEconomizer")
+}
+
+/// A git that records each call naming TokenEconomizer under `te-git` and runs no real git for
+/// it, a clone only making its target folder; every other call goes to the real git.
+fn te_git(case: &Case) {
+    let recording = case.sandbox.recording_lines("te-git");
+    let real_git = case.sandbox.tmp.join("system-bin/git");
+    let clone_folder = "if [ \"$1\" = clone ]; then\n  for last; do :; done\n  mkdir -p \"$last/.git\"\nfi\n";
+    let fake = format!("case \"$*\" in\n*TokenEconomizer*)\n{recording}{clone_folder}exit 0\n;;\nesac\n");
+    let body = format!("{fake}exec \"{}\" \"$@\"\n", real_git.display());
+    case.sandbox.stub("git", &body);
+}
+
+/// Every Python TokenEconomizer's hook tries, each exiting with `code`: 0 says Python 3.10 or
+/// later, 1 an older one.
+fn te_pythons(case: &Case, code: i32) {
+    let body = format!("exit {code}\n");
+    let mut names = strings(&["python3", "python"]);
+    for minor in 10..=15 {
+        names.push(format!("python3.{minor}"));
+    }
+    for name in names {
+        case.sandbox.stub(&name, &body);
+    }
+}
+
+/// settings.json with TokenEconomizer turned on in enabledPlugins, every other key kept.
+fn enable_tokeneconomizer(case: &Case) {
+    let path = case.sandbox.settings_path();
+    let mut settings = json!({});
+    if path.exists() {
+        settings = case.settings();
+    }
+    let root = settings.as_object_mut().unwrap();
+    let plugins = root.entry("enabledPlugins").or_insert_with(|| json!({}));
+    let plugins = plugins.as_object_mut().unwrap();
+    plugins.insert("tokeneconomizer@tokeneconomizer".to_string(), json!(true));
+    case.write_settings(&settings);
+}
+
+/// The entry `claude plugin marketplace add <folder>` writes into settings.json.
+fn add_tokeneconomizer_marketplace(case: &Case, folder: &Path) {
+    let mut settings = case.settings();
+    let source = json!({"source": "directory", "path": folder.display().to_string()});
+    settings["extraKnownMarketplaces"]["tokeneconomizer"] = json!({"source": source});
+    case.write_settings(&settings);
 }
 
 mod round_trip_test {
@@ -894,6 +952,322 @@ mod companion_consent_test {
     }
 }
 
+mod tokeneconomizer_test {
+    use super::*;
+    use std::io::{Read, Write};
+    use std::thread;
+    use std::time::Duration;
+
+    /// git, claude and a Python 3.10 all found, and the other companion tools turned off, so
+    /// TokenEconomizer is the only tool the install asks about.
+    fn ready(case: &Case) {
+        te_git(case);
+        case.sandbox.recording_stub("claude");
+        te_pythons(case, 0);
+        case.sandbox.write_config(&json!({"tools": {"rtk": false, "graphify": false, "caveman": false}}));
+    }
+
+    /// The calls that went to `claude plugin`.
+    fn plugin_calls(case: &Case) -> Vec<Vec<String>> {
+        let mut calls = Vec::new();
+        for call in case.sandbox.stub_calls("claude") {
+            let is_plugin = call.first().map(String::as_str) == Some("plugin");
+            if is_plugin {
+                calls.push(call);
+            }
+        }
+        calls
+    }
+
+    fn assert_nothing_ran(case: &Case) {
+        let git_calls = case.sandbox.stub_calls("te-git");
+        assert!(git_calls.is_empty(), "{git_calls:?}");
+        let plugin_calls = plugin_calls(case);
+        assert!(plugin_calls.is_empty(), "{plugin_calls:?}");
+    }
+
+    /// The report line about TokenEconomizer, empty when there is none.
+    fn te_line(stdout: &str) -> String {
+        for line in stdout.lines() {
+            if line.contains("tokeneconomizer: ") {
+                return line.to_string();
+            }
+        }
+        String::new()
+    }
+
+    /// `install --profile pro20` on a terminal where the person types y, None without one. The
+    /// screen is read throughout: the terminal echoes the y, and an echo nobody reads keeps the
+    /// install from exiting.
+    fn install_answering_yes(case: &Case) -> Option<Output> {
+        let started = case.sandbox.start_cli_on_terminal(&case.sandbox.tmp, &["install", "--profile", "pro20"]);
+        let Some((process, mut terminal)) = started else {
+            eprintln!("skipped: no pseudo-terminal here (a sandbox)");
+            return None;
+        };
+        terminal.write_all(b"y\n").unwrap();
+        let mut screen = terminal.try_clone().unwrap();
+        thread::spawn(move || {
+            let mut shown = Vec::new();
+            let _ = screen.read_to_end(&mut shown);
+        });
+        let result = finish(process, "", Duration::from_secs(60));
+        drop(terminal);
+        Some(result)
+    }
+
+    /// `install --with-tools` over `settings`, with everything TokenEconomizer needs found.
+    fn install_over(settings: &Value) -> (Case, Output) {
+        let case = Case::new();
+        ready(&case);
+        case.write_settings(settings);
+        let result = case.cli_ok(&["install", "--with-tools"]);
+        (case, result)
+    }
+
+    /// Any trace of TokenEconomizer in Claude Code's settings means the user has it their own way:
+    /// on, turned off, or only its marketplace added.
+    #[test]
+    fn install_leaves_a_tokeneconomizer_the_user_added_alone() {
+        let enabled = json!({"enabledPlugins": {"tokeneconomizer@my-fork": true}});
+        let (case, result) = install_over(&enabled);
+        assert!(te_line(&result.stdout).contains("tokeneconomizer: already installed."), "{}", result.stdout);
+        assert_nothing_ran(&case);
+        let turned_off = json!({"enabledPlugins": {"tokeneconomizer@tokeneconomizer": false}});
+        let (case, result) = install_over(&turned_off);
+        let off_line = "tokeneconomizer: installed but turned off in Claude Code.";
+        assert!(te_line(&result.stdout).contains(off_line), "{}", result.stdout);
+        assert!(result.stdout.contains("claude plugin enable tokeneconomizer@tokeneconomizer"), "{}", result.stdout);
+        assert_nothing_ran(&case);
+        let source = json!({"source": "directory", "path": "/elsewhere/TokenEconomizer"});
+        let marketplace_only = json!({"extraKnownMarketplaces": {"tokeneconomizer": {"source": source}}});
+        let (case, result) = install_over(&marketplace_only);
+        assert!(te_line(&result.stdout).contains("left as is"), "{}", result.stdout);
+        assert_nothing_ran(&case);
+    }
+
+    /// Asked on a terminal, a typed yes clones TokenEconomizer at the pinned commit and adds that
+    /// folder to Claude Code as a plugin marketplace.
+    #[test]
+    fn install_adds_tokeneconomizer_at_its_pinned_commit() {
+        let case = Case::new();
+        ready(&case);
+        let Some(result) = install_answering_yes(&case) else {
+            return;
+        };
+        assert_eq!(result.code, 0, "{}", result.both());
+        let clone = te_clone(&case).display().to_string();
+        let cloned = strings(&["clone", "--quiet", "https://github.com/microsoft/TokenEconomizer", &clone]);
+        let pinned = strings(&["-C", &clone, "checkout", "--quiet", "--detach", TE_REV]);
+        assert_eq!(case.sandbox.stub_calls("te-git"), vec![cloned, pinned]);
+        let marketplace = strings(&["plugin", "marketplace", "add", &clone]);
+        let plugin = strings(&["plugin", "install", "tokeneconomizer@tokeneconomizer"]);
+        assert_eq!(plugin_calls(&case), vec![marketplace, plugin]);
+        assert!(result.stdout.contains("tokeneconomizer: installed at commit 7993da5"), "{}", result.stdout);
+    }
+
+    /// Without Python 3.10 its hooks do nothing, so it is not offered.
+    #[test]
+    fn install_skips_tokeneconomizer_without_python_3_10() {
+        let case = Case::new();
+        ready(&case);
+        te_pythons(&case, 1);
+        let Some(result) = install_answering_yes(&case) else {
+            return;
+        };
+        assert_eq!(result.code, 0, "{}", result.both());
+        assert!(te_line(&result.stdout).contains("tokeneconomizer: not installed"), "{}", result.stdout);
+        assert!(result.stdout.contains("Python 3.10"), "{}", result.stdout);
+        assert_nothing_ran(&case);
+    }
+
+    /// Its loop judge is a billed model call, so only a typed yes adds it, never --with-tools.
+    #[test]
+    fn install_with_tools_does_not_add_tokeneconomizer() {
+        let case = Case::new();
+        ready(&case);
+        let result = case.cli_ok(&["install", "--with-tools"]);
+        let line = "tokeneconomizer: not added, it needs your typed yes.";
+        assert!(te_line(&result.stdout).contains(line), "{}", result.stdout);
+        assert_nothing_ran(&case);
+        // Refused before anything is probed, whatever it would need.
+        te_pythons(&case, 1);
+        let without_python = case.cli_ok(&["install", "--with-tools"]);
+        assert!(te_line(&without_python.stdout).contains(line), "{}", without_python.stdout);
+    }
+
+    /// Once its marketplace is added, a second install leaves it alone, so a plugin install that
+    /// fails gets the one command that finishes the job.
+    #[test]
+    fn a_failed_plugin_install_names_the_command_that_finishes_it() {
+        let case = Case::new();
+        ready(&case);
+        let recording = case.sandbox.recording_lines("claude");
+        let body = format!("{recording}if [ \"$1 $2\" = \"plugin install\" ]; then exit 1; fi\nexit 0\n");
+        case.sandbox.stub("claude", &body);
+        let Some(result) = install_answering_yes(&case) else {
+            return;
+        };
+        let stopped = "install stopped at `claude plugin install tokeneconomizer@tokeneconomizer`";
+        assert!(te_line(&result.stdout).contains(stopped), "{}", result.stdout);
+        let hint = "To finish it: claude plugin install tokeneconomizer@tokeneconomizer";
+        assert!(result.stdout.contains(hint), "{}", result.stdout);
+        assert!(!result.stdout.contains("To try again"), "{}", result.stdout);
+    }
+
+    /// An install stopped after the clone, or a plugin the user removed, leaves the folder: a
+    /// second clone into it would fail every time.
+    #[test]
+    fn install_reuses_the_folder_an_earlier_install_left() {
+        let case = Case::new();
+        ready(&case);
+        let clone = te_clone(&case);
+        fs::create_dir_all(clone.join(".git")).unwrap();
+        let Some(result) = install_answering_yes(&case) else {
+            return;
+        };
+        assert_eq!(result.code, 0, "{}", result.both());
+        let clone = clone.display().to_string();
+        let fetched = strings(&["-C", &clone, "fetch", "--quiet", "origin", TE_REV]);
+        let pinned = strings(&["-C", &clone, "checkout", "--quiet", "--detach", TE_REV]);
+        assert_eq!(case.sandbox.stub_calls("te-git"), vec![fetched, pinned]);
+        let marketplace = strings(&["plugin", "marketplace", "add", &clone]);
+        let plugin = strings(&["plugin", "install", "tokeneconomizer@tokeneconomizer"]);
+        assert_eq!(plugin_calls(&case), vec![marketplace, plugin]);
+    }
+
+    #[test]
+    fn doctor_says_where_tokeneconomizer_stands() {
+        let case = Case::new();
+        case.install();
+        let missing = case.sandbox.cli(&["doctor"]);
+        assert!(missing.stdout.contains("tokeneconomizer is not installed"), "{}", missing.stdout);
+        assert!(!missing.stdout.contains("does nothing without Python"), "{}", missing.stdout);
+        enable_tokeneconomizer(&case);
+        te_pythons(&case, 0);
+        let without_catalog = case.sandbox.cli(&["doctor"]);
+        assert!(without_catalog.stdout.contains("/tokeneconomizer:toolprune refresh-catalog"), "{}", without_catalog.stdout);
+        let catalog = case.sandbox.home.join(".tokeneconomizer/hosts/claude/catalog.json");
+        write(&catalog, "{}");
+        let enabled = case.sandbox.cli(&["doctor"]);
+        assert!(enabled.stdout.contains("tokeneconomizer: enabled in Claude Code."), "{}", enabled.stdout);
+        assert!(!enabled.stdout.contains("refresh-catalog"), "{}", enabled.stdout);
+        assert!(!enabled.stdout.contains("does nothing without Python"), "{}", enabled.stdout);
+        te_pythons(&case, 1);
+        let old_python = case.sandbox.cli(&["doctor"]);
+        assert!(old_python.stdout.contains("tokeneconomizer does nothing without Python 3.10"), "{}", old_python.stdout);
+        let mut settings = case.settings();
+        settings["enabledPlugins"]["tokeneconomizer@tokeneconomizer"] = json!(false);
+        case.write_settings(&settings);
+        let turned_off = case.sandbox.cli(&["doctor"]);
+        let line = "tokeneconomizer is turned off in Claude Code. To turn it on: claude plugin enable tokeneconomizer@tokeneconomizer";
+        assert!(turned_off.stdout.contains(line), "{}", turned_off.stdout);
+        assert!(!turned_off.stdout.contains("does nothing without Python"), "{}", turned_off.stdout);
+    }
+
+    /// A Python whose output cannot be read counts as none, and the rest of the report still prints.
+    #[test]
+    fn doctor_reads_past_a_python_it_cannot_probe() {
+        let case = Case::new();
+        case.install();
+        enable_tokeneconomizer(&case);
+        case.sandbox.stub("python3", "printf '\\377'\nexit 0\n");
+        let result = case.sandbox.cli(&["doctor"]);
+        assert!(result.stdout.contains("tokeneconomizer does nothing without Python 3.10"), "{}", result.both());
+        assert!(result.stdout.contains("refresh-catalog"), "{}", result.both());
+    }
+
+    /// Claude Code sets the env block of settings.json in its sessions, where the plugin reads it.
+    #[test]
+    fn doctor_finds_the_catalog_where_settings_json_puts_it() {
+        let case = Case::new();
+        case.install();
+        enable_tokeneconomizer(&case);
+        te_pythons(&case, 0);
+        let state = case.sandbox.tmp.join("te-state");
+        write(&state.join("hosts/claude/catalog.json"), "{}");
+        let mut settings = case.settings();
+        settings["env"]["TOKENECONOMIZER_HOME"] = json!(state.display().to_string());
+        case.write_settings(&settings);
+        let result = case.sandbox.cli(&["doctor"]);
+        assert!(result.stdout.contains("tokeneconomizer: enabled in Claude Code."), "{}", result.stdout);
+        assert!(!result.stdout.contains("refresh-catalog"), "{}", result.stdout);
+    }
+
+    /// Its tool pruning writes deny rules into each repository's .claude/settings.local.json,
+    /// which removing the plugin leaves behind.
+    #[test]
+    fn uninstall_says_how_to_remove_tokeneconomizer() {
+        let case = Case::new();
+        enable_tokeneconomizer(&case);
+        case.install();
+        let result = case.cli_ok(&["uninstall"]);
+        let line = "- tokeneconomizer stays installed. To remove it: /tokeneconomizer:toolprune restore in each repository where it left tools out, then claude plugin uninstall tokeneconomizer@tokeneconomizer.";
+        assert!(result.stdout.contains(line), "{}", result.stdout);
+    }
+
+    /// Claude Code reads the plugin from claude-shield's clone, so deleting it would break a
+    /// plugin the uninstall says stays installed.
+    #[test]
+    fn purge_keeps_the_clone_claude_code_reads_tokeneconomizer_from() {
+        let case = Case::new();
+        let clone = te_clone(&case);
+        fs::create_dir_all(clone.join("plugin")).unwrap();
+        enable_tokeneconomizer(&case);
+        add_tokeneconomizer_marketplace(&case, &clone);
+        case.install();
+        let result = case.cli_ok(&["uninstall", "--purge"]);
+        assert!(clone.join("plugin").is_dir());
+        assert!(is_gone(&case.shield_home.join("config.json")));
+        let line = format!("except {}, which Claude Code reads TokenEconomizer from.", clone.display());
+        assert!(result.stdout.contains(&line), "{}", result.stdout);
+        let removal = format!("then claude plugin uninstall tokeneconomizer@tokeneconomizer, then claude plugin marketplace remove tokeneconomizer and delete {}.", clone.display());
+        assert!(result.stdout.contains(&removal), "{}", result.stdout);
+    }
+
+    /// Only the marketplace is left after a plugin install that failed, so no removal line names
+    /// it: the purge line gives the command that lets the clone go.
+    #[test]
+    fn purge_names_the_marketplace_that_keeps_the_clone() {
+        let case = Case::new();
+        let clone = te_clone(&case);
+        fs::create_dir_all(clone.join("plugin")).unwrap();
+        case.write_settings(&json!({}));
+        add_tokeneconomizer_marketplace(&case, &clone);
+        case.install();
+        let result = case.cli_ok(&["uninstall", "--purge"]);
+        assert!(clone.join("plugin").is_dir());
+        let line = format!(
+            "except {}, which Claude Code reads TokenEconomizer from. Delete it after `claude plugin marketplace remove tokeneconomizer`.",
+            clone.display()
+        );
+        assert!(result.stdout.contains(&line), "{}", result.stdout);
+    }
+
+    /// A marketplace that still names a clone deleted by hand keeps nothing.
+    #[test]
+    fn purge_keeps_nothing_for_a_clone_that_is_gone() {
+        let case = Case::new();
+        case.write_settings(&json!({}));
+        add_tokeneconomizer_marketplace(&case, &te_clone(&case));
+        case.install();
+        let result = case.cli_ok(&["uninstall", "--purge"]);
+        assert!(is_gone(&case.shield_home), "{}", result.stdout);
+        assert!(!result.stdout.contains("except"), "{}", result.stdout);
+    }
+
+    #[test]
+    fn purge_deletes_a_clone_claude_code_does_not_read() {
+        let case = Case::new();
+        fs::create_dir_all(te_clone(&case).join(".git")).unwrap();
+        case.install();
+        let result = case.cli_ok(&["uninstall", "--purge"]);
+        assert!(is_gone(&case.shield_home), "{}", result.stdout);
+        assert!(!result.stdout.contains("except"), "{}", result.stdout);
+    }
+
+}
+
 mod upgrade_test {
     use super::*;
 
@@ -1214,6 +1588,46 @@ mod update_test {
         assert!(result.stdout.ends_with(expected), "{}", result.stdout);
         assert_eq!(fs::read(case.program()).unwrap(), before);
         assert!(case.sandbox.stub_calls("built").is_empty());
+    }
+
+    /// Claude Code reads the plugin straight from claude-shield's clone, so moving the clone to
+    /// the pin is the whole update.
+    #[test]
+    fn update_with_tools_moves_tokeneconomizer_to_its_pin() {
+        let (case, checkout) = installed_with_checkout();
+        enable_tokeneconomizer(&case);
+        let clone = te_clone(&case);
+        fs::create_dir_all(clone.join(".git")).unwrap();
+        add_tokeneconomizer_marketplace(&case, &clone);
+        te_git(&case);
+        building_cargo(&case, &checkout);
+        let result = case.update_with(&["--tools"]);
+        assert_eq!(result.code, 0, "{}", result.both());
+        let clone = clone.display().to_string();
+        let fetched = strings(&["-C", &clone, "fetch", "--quiet", "origin", TE_REV]);
+        let pinned = strings(&["-C", &clone, "checkout", "--quiet", "--detach", TE_REV]);
+        assert_eq!(case.sandbox.stub_calls("te-git"), vec![fetched, pinned]);
+        let line = "- tokeneconomizer: at commit 7993da5, the one claude-shield pins.";
+        assert!(result.stdout.contains(line), "{}", result.stdout);
+    }
+
+    /// One Claude Code reads from another folder is the user's, even next to a clone an earlier
+    /// install left.
+    #[test]
+    fn update_with_tools_leaves_a_user_tokeneconomizer_alone() {
+        let (case, checkout) = installed_with_checkout();
+        enable_tokeneconomizer(&case);
+        fs::create_dir_all(te_clone(&case).join(".git")).unwrap();
+        let elsewhere = case.sandbox.home.join("TokenEconomizer");
+        add_tokeneconomizer_marketplace(&case, &elsewhere);
+        te_git(&case);
+        building_cargo(&case, &checkout);
+        let result = case.update_with(&["--tools"]);
+        assert_eq!(result.code, 0, "{}", result.both());
+        let line = "- tokeneconomizer: installed another way, left as is.";
+        assert!(result.stdout.contains(line), "{}", result.stdout);
+        let git_calls = case.sandbox.stub_calls("te-git");
+        assert!(git_calls.is_empty(), "{git_calls:?}");
     }
 }
 

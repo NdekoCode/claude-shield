@@ -21,6 +21,8 @@ How a run works end to end is in [how-it-works.md](how-it-works.md). Every setti
 | `claude-shield epic` | Opens, shows, closes or runs an epic that spans several tasks. |
 | `claude-shield profile` | Lists the profiles or switches to one. |
 | `claude-shield doctor` | Checks the install and shows where tokens leak. |
+| `claude-shield prune` | Shows, hides or gives back the MCP tools a repository never uses. |
+| `claude-shield facts` | Lists or forgets the command spellings learned in a repository. |
 | `claude-shield savings` | Shows what claude-shield saved, as an estimate. |
 | `claude-shield shell-init` | Prints the opt-in `claude "task"` shell function. |
 | `claude-shield cowork-plugin` | Builds the `shield` plugin for Cowork. |
@@ -33,12 +35,14 @@ claude-shield install [-h] [--no-tools | --with-tools] [--profile PROFILE] [--so
 
 | Option | What it does |
 | --- | --- |
-| `--no-tools` | Adds none of the companion tools (rtk, graphify, caveman). |
-| `--with-tools` | Adds every companion tool that `tools.*` leaves on, without asking. |
+| `--no-tools` | Adds none of the companion tools (rtk, graphify, caveman, TokenEconomizer). |
+| `--with-tools` | Adds every companion tool that `tools.*` leaves on, without asking, except TokenEconomizer, which only a typed yes adds. |
 | `--profile PROFILE` | Makes PROFILE the active profile and writes its model settings even where you already have values. |
 | `--source SOURCE` | The checkout that `claude-shield update` pulls and builds later. Without it, the recorded checkout stays. |
 
 With neither `--no-tools` nor `--with-tools`, the install asks about each tool on a terminal and adds none when there is no terminal to ask on. The two flags together are an error.
+
+TokenEconomizer is offered only when git, `claude` and Python 3.10 or later are found, since its hooks do nothing without that Python. A yes clones it at the commit claude-shield pins into `~/.claude-shield/tools/TokenEconomizer`, then runs `claude plugin marketplace add` on that folder and `claude plugin install tokeneconomizer@tokeneconomizer`. A TokenEconomizer you added yourself, on or off, is left as it is.
 
 `claude-shield install` copies the running program to `~/.claude-shield/bin/claude-shield` and links `~/.local/bin/claude-shield` to it. It writes the skills `shield-plan`, `shield-handoff` and `shield-unstuck` and the agents `shield-scout` and `shield-builder` into `~/.claude`. Then it adds its hook entries to `~/.claude/settings.json`, after a backup in `~/.claude-shield/backups/`. The hooks are SessionStart, UserPromptSubmit, PostToolUse, PostToolUseFailure and PreCompact, plus PreToolUse on Bash when the noise guard is on.
 
@@ -54,11 +58,11 @@ claude-shield uninstall [-h] [--purge]
 
 | Option | What it does |
 | --- | --- |
-| `--purge` | Also deletes `~/.claude-shield`: config, settings backups, session state and the savings history. |
+| `--purge` | Also deletes `~/.claude-shield`: config, settings backups, session state and the savings history. TokenEconomizer's clone stays while Claude Code reads the plugin from it. |
 
 `claude-shield uninstall` removes the hook entries it added, then puts back each settings key it set, key by key. A key you changed yourself since the install keeps your value. It also removes the skills, the agents, the program, the `~/.local/bin` link and `installed.json`.
 
-Two things stay. Project folders named `.claude-shield/` keep your plans and decisions, and the companion tools stay installed, with a line on how to remove each one. `./uninstall.sh` runs this command from the installed program, or from the checkout's build when the program is gone.
+Two things stay. Project folders named `.claude-shield/` keep your plans and decisions, and the companion tools stay installed, with a line on how to remove each one. The deny rules of tool pruning also stay in each repository's `.claude/settings.local.json`: run `claude-shield prune restore --all` before you uninstall to give those tools back. `./uninstall.sh` runs this command from the installed program, or from the checkout's build when the program is gone.
 
 ## update
 
@@ -68,11 +72,11 @@ claude-shield update [-h] [--tools]
 
 | Option | What it does |
 | --- | --- |
-| `--tools` | Also updates graphify and caveman when they are installed, and says where rtk stands. |
+| `--tools` | Also updates graphify and caveman when they are installed, moves a TokenEconomizer that claude-shield installed to its pinned commit, and says where rtk stands. |
 
 `claude-shield update` runs `git pull --ff-only` in the checkout you installed from, builds it with `cargo build --release`, and has the new program install itself with `--no-tools`. If the pull fails, it builds the files as they are. If the build fails, your installed program does not change. It stops with a message when cargo is missing or no checkout is recorded.
 
-With `--tools`, graphify is upgraded with `uv tool upgrade graphifyy` and caveman with `npm install -g @caveman-ai/cli@latest`. rtk is never updated here. An rtk built by cargo at another commit gets the command that moves it to the one claude-shield pins, and one from Homebrew gets `brew upgrade rtk`.
+With `--tools`, graphify is upgraded with `uv tool upgrade graphifyy` and caveman with `npm install -g @caveman-ai/cli@latest`. rtk is never updated here. An rtk built by cargo at another commit gets the command that moves it to the one claude-shield pins, and one from Homebrew gets `brew upgrade rtk`. Claude Code reads TokenEconomizer straight from its marketplace folder, so when that folder is claude-shield's clone, `git fetch` and `git checkout --detach` of the pinned commit are the whole update; one read from another folder is left as is.
 
 Your `config.json` keeps its values. Keys that a new version adds appear in it with their defaults.
 
@@ -216,12 +220,52 @@ claude-shield doctor [-h]
 - `config.json` and `settings.json` can be read, and the active profile exists.
 - The installed version matches this program, the hook entries are there and not registered twice, and the installed program, skills, agents and `~/.local/bin` link are in place.
 - The profile, the main model and the advisor. It warns when the advisor ranks below the main model, and when a quiet setting differs from `quiet_settings`. An advisor turned off is an OK line, with the command that turns it on.
-- The companion tools, and whether rtk is connected to Claude Code. It warns when nothing trims long command output: neither rtk nor the noisy-command guard.
+- The companion tools, and whether rtk is connected to Claude Code. It warns when nothing trims long command output: neither rtk nor the noisy-command guard. With TokenEconomizer on, it warns when no Python 3.10 or later is found, since its hooks then do nothing, and when its catalog of Claude Code's tools is missing, with `/tokeneconomizer:toolprune refresh-catalog` to record it.
 - Token leaks: more than 5 plugins on, tool search turned off, a session start above 50k tokens (read from your recent transcripts here), and any CLAUDE.md over the 200 lines Claude Code's docs advise.
+- Tool pruning, in a git repository: how many rules claude-shield hides and proposes there. It warns when the newest session here with a reply has no tool list in its transcript. While TokenEconomizer is on, one OK line says claude-shield's tool pruning and command facts are off.
 - The project: its stacks, its code map, a waiting handoff and the plan's progress. In a workspace, the number of repos.
 - Hook errors logged in `~/.claude-shield/logs/hook-errors.log`, and the savings of the last 7 days.
 
 It exits with 1 when any line is a FAIL. Run it after an install and whenever something looks off.
+
+## prune
+
+```bash
+claude-shield prune [-h] [--all] [action] [rule ...]
+```
+
+| Option | What it does |
+| --- | --- |
+| `action` | `apply` hides the proposed tools now. `restore` gives hidden tools back. Without an action, the command shows what is hidden and what is proposed. |
+| `rule` | With `restore`: the rules to give back. Without any, every rule claude-shield wrote in this repository. |
+| `--all` | With `restore`: gives back every rule, in every repository. |
+
+`claude-shield prune` works on the git repository of the current folder, from its main checkout or any of its worktrees. It lists the rules claude-shield hides there, then the rules it proposes, each with the tokens it costs on every request and the sessions and prompts behind it. How a tool gets proposed is in [how-it-works.md](how-it-works.md#tool-pruning-and-command-facts).
+
+`claude-shield prune apply` writes the whole proposal into `permissions.deny` of the main checkout's `.claude/settings.local.json`, and into the current checkout's file when you run it in a worktree. It works whatever `prune.mode` says. The rules apply from the next session on. When it creates the file, it adds the file to `.git/info/exclude` unless git already ignores it. It refuses, with one line and no change, a file that is not a JSON object, a file git tracks, and a symlink.
+
+`claude-shield prune restore` removes claude-shield's rules from the settings file of every checkout that `git worktree list` names, the copies the desktop app made included. A name claude-shield did not write is left alone, and the command exits with 1 when none of the names you gave is claude-shield's. A rule you give back is never proposed again in that repository. `--all` does the same in every repository where claude-shield wrote rules, listed in `~/.claude-shield/prune-repos.json`, and works from any folder.
+
+Entries you wrote yourself under `allow` or `deny` are never touched. When a file is refused, its rules stay recorded and the command exits with 1: fix the file, then run the same command again.
+
+While TokenEconomizer is on in Claude Code, `prune` and `prune apply` print one line and change nothing. `restore` and `restore --all` keep working.
+
+## facts
+
+```bash
+claude-shield facts [-h] [action] [number]
+```
+
+| Option | What it does |
+| --- | --- |
+| `action` | `forget` drops a fact for good. Without an action, the command lists the facts learned in this repository. |
+| `number` | With `forget`: the fact's number in the list. |
+
+`claude-shield facts` numbers the command facts learned in the git repository of the current folder, in the order they became active. Each session there starts with the first ones that fit: 4 facts and 600 characters at most, header included. A last line says so when `facts.enabled` is false.
+
+`claude-shield facts forget <number>` drops that fact for good: claude-shield never learns it again in this repository, even when more sessions show the same repair. A fact can retire between two commands and shift the numbers, so list the facts again before you forget one.
+
+While TokenEconomizer is on in Claude Code, both print one line and change nothing.
 
 ## savings
 
