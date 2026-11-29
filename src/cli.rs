@@ -272,8 +272,10 @@ pub fn ask_run(question: &progress::RunQuestion) -> Option<String> {
     answer(&prompt)
 }
 
-/// Prints the prompt as it is and reads one line. None at the end of the input.
+/// Prints the prompt as it is and reads one line, with the typing line set aside. None at the
+/// end of the input.
 pub fn answer(prompt: &str) -> Option<String> {
+    let _keys = crate::typing::paused();
     print!("{prompt}");
     let _ = io::stdout().flush();
     let mut line = String::new();
@@ -440,7 +442,10 @@ fn run_command(parsed: &Parsed) -> Result<i32> {
     run_in_project(command, parsed, root)
 }
 
+/// Every command here may run live sessions, so the typing line holds the keys from here to the
+/// end of the run: what the owner types never reaches the shell after it.
 fn run_in_project(command: &str, parsed: &Parsed, root: PathBuf) -> Result<i32> {
+    let _typing = crate::typing::Typing::start();
     let config = config::load_config()?;
     if project::is_initializable(&root)? {
         project::ensure_project_dir(&root)?;

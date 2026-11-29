@@ -111,7 +111,7 @@ claude-shield run "add password reset with email and tests"
 5. When the build says it is done but tests are red, up to 2 repair sessions fix the cause.
 6. The review model reads the changes, and you see the decisions and what every session cost.
 
-On a terminal you see each session at work: what Claude says, the tools it ran, its agents, its time and its tokens. A question Claude asks shows with its choices, and your answer goes back to the same session. You can also type a message on the `❯` line under the live view: Enter sends it to the session, which reads it after its running tools.
+On a terminal you see each session at work: what Claude says, the tools it ran, its agents, its time and its tokens. A question Claude asks shows with its choices, and your answer goes back to the same session. You can also type a message on the `❯` line under the live view, with or without `--yes`: Enter sends it to the session, which reads it after its running tools. A line sent while no session listens, such as during the final review, shows as Not sent, and nothing you type during a run reaches your shell afterwards.
 
 A run never commits, pushes or starts `/ship`. Type `/code-review` and `/ship` in Claude yourself when the branch is ready. A small task such as `claude-shield run "rename getUser to fetchUser"` skips the plan and runs on the quick model.
 

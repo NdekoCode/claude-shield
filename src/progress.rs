@@ -113,6 +113,8 @@ const MANY_ANSWERS_HINT: &str = "Type a number, several such as 1,3, or your own
 const NO_CHOICE_HINT: &str = "Type your answer";
 /// Under the live area while the owner can type to the session.
 const INPUT_HINT: &str = "Type a message for Claude, Enter sends it";
+/// The hint while no session takes the line, such as during the final review.
+const IDLE_HINT: &str = "No session is listening right now";
 /// Back to the column after the prompt and its space, where the owner types over the hint.
 const INPUT_CURSOR: &str = "\r\x1b[2C";
 /// A wait shorter than this draws nothing, so quick steps do not flicker.
@@ -236,6 +238,8 @@ static STYLE: OnceLock<Style> = OnceLock::new();
 /// A key the owner typed asks the spinner thread for a frame now, so it shows at once. That
 /// thread stays the only one that draws the live area.
 static REDRAW: AtomicBool = AtomicBool::new(false);
+/// A live session takes the lines the owner sends, so the typing line's hint says Enter sends.
+static HEARD: AtomicBool = AtomicBool::new(false);
 static SPINNER: Mutex<Option<thread::Thread>> = Mutex::new(None);
 
 /// A spinner that runs until `done` or a drop. The cursor stays visible: a SIGKILL or the
@@ -515,13 +519,42 @@ pub fn typed(text: &str) {
 /// A line the owner sent goes above the live area, ❯ before it; one sent too late, after the
 /// session had finished, as a warning.
 pub fn typed_line(text: &str, sent: bool) {
-    let style = style();
     let mut said = Said::Typed(text.to_string());
     if !sent {
         said = Said::NotSent(text.to_string());
     }
-    session_lock().pending.push(said, style);
+    tell(said);
+}
+
+/// Whether a session takes the lines the owner sends, from the next frame on.
+pub fn heard(on: bool) {
+    HEARD.store(on, Ordering::SeqCst);
     wake_spinner();
+}
+
+/// A line the owner sent while no session listened, as a warning.
+pub fn unheard(text: &str) {
+    tell(Said::Unheard(text.to_string()));
+}
+
+/// The running spinner draws the line above the live area. With none, it goes out at once: the
+/// next wait starts clean and would drop it.
+fn tell(said: Said) {
+    let style = style();
+    let drawing = spinner_lock().is_some();
+    if drawing {
+        session_lock().pending.push(said, style);
+        wake_spinner();
+        return;
+    }
+    let mut view = view_lock();
+    if !rich_view(&view, style) {
+        return;
+    }
+    let columns = terminal_width(Target::Stdout);
+    let (block, last) = settled_text(&[said], 0, view.last, columns, style);
+    write_out(Target::Stdout, &block);
+    view.last = last;
 }
 
 /// A headless session. Plain: the "- phase: model, effort x..." line, then a spinner on stderr.
@@ -1529,6 +1562,11 @@ fn said_block(said: &Said, last: Last, columns: usize, style: Style) -> (String,
             let rows = fitted_text(&line, columns.saturating_sub(3));
             mark_block(symbols.warn, Color::Yellow, &rows, last, style)
         }
+        Said::Unheard(text) => {
+            let line = format!("Not sent, no session was listening: {}", one_line(text));
+            let rows = fitted_text(&line, columns.saturating_sub(3));
+            mark_block(symbols.warn, Color::Yellow, &rows, last, style)
+        }
     }
 }
 
@@ -1675,8 +1713,10 @@ struct Live<'a> {
     position: &'a str,
     /// The mode and the background tasks, as `footer_text` writes them; empty for none.
     footer: &'a str,
-    /// What the owner is typing, while the session can take it.
+    /// What the owner is typing, while the run holds the keys.
     input: Option<&'a str>,
+    /// A session takes the line the owner sends.
+    heard: bool,
 }
 
 /// The live area under the rail: the session's status, one row per agent at work, then where the
@@ -1722,19 +1762,23 @@ fn live_lines(frame: &str, live: &Live, columns: usize, style: Style) -> Vec<Str
         lines.push(format!("   {dim}"));
     }
     if let Some(typed) = live.input {
-        lines.push(input_line(typed, room, style));
+        let mut hint = INPUT_HINT;
+        if !live.heard {
+            hint = IDLE_HINT;
+        }
+        lines.push(input_line(typed, hint, room, style));
     }
     lines
 }
 
 /// "❯ what the owner types", its end in view when it is longer than the row; a dim hint while
 /// the line is empty. The cursor waits on this row, the live area's last.
-fn input_line(typed: &str, room: usize, style: Style) -> String {
+fn input_line(typed: &str, hint: &str, room: usize, style: Style) -> String {
     let symbols = symbols(style);
     let prompt = paint(symbols.prompt, Color::Claude, style.color);
     let text_room = room.saturating_sub(2);
     if typed.is_empty() {
-        let hint = fit_with_more(INPUT_HINT, text_room, symbols.more);
+        let hint = fit_with_more(hint, text_room, symbols.more);
         let dim = paint(&hint, Color::Dim, style.color);
         return format!("{prompt} {dim}");
     }
@@ -1970,11 +2014,14 @@ impl Following {
         }
     }
 
-    /// A new wait starts clean; where the run stands stays, as the run set it before.
+    /// A new wait starts clean; where the run stands and the typing line stay, as the run set
+    /// them before.
     fn reset(&mut self) {
         let position = std::mem::take(&mut self.position);
+        let input = self.input.take();
         *self = Following::new();
         self.position = position;
+        self.input = input;
     }
 
     fn aged_agents(&self, now: Instant) -> Vec<Running> {
@@ -2372,6 +2419,7 @@ fn draw_live(frame: &str, label: &str, bar_due: bool, elapsed: Duration, style: 
         position: &position,
         footer: &footer,
         input: input.as_deref(),
+        heard: HEARD.load(Ordering::SeqCst),
     };
     let lines = live_lines(frame, &live, columns, style);
     let mut text = live_erase(&mut view, columns);
@@ -3040,7 +3088,7 @@ mod tests {
     }
 
     fn live<'a>(label: &'a str, agents: &'a [Running], position: &'a str) -> Live<'a> {
-        Live { label, activity: None, elapsed: Duration::from_secs(245), tokens: 12_300, agents, position, footer: "", input: None }
+        Live { label, activity: None, elapsed: Duration::from_secs(245), tokens: 12_300, agents, position, footer: "", input: None, heard: true }
     }
 
     #[test]
@@ -3339,8 +3387,11 @@ mod tests {
         assert_eq!(lines[lines.len() - 2], "   Task 2 of 6");
         let ascii = live_lines("*", &shown, 80, ASCII);
         assert_eq!(ascii.last().unwrap(), "> Type a message for Claude, Enter sends it");
-        let colored = input_line("", 79, COLORED);
+        let colored = input_line("", INPUT_HINT, 79, COLORED);
         assert_eq!(colored, "\x1b[38;5;173m❯\x1b[39m \x1b[2mType a message for Claude, Enter sends it\x1b[22m");
+        let idle = Live { input: Some(""), heard: false, ..live("Final review", &[], "") };
+        let idle_lines = live_lines("◒", &idle, 80, RICH);
+        assert_eq!(idle_lines.last().unwrap(), "❯ No session is listening right now");
         let without = live_lines("◒", &live("Build session 1", &[], ""), 80, RICH);
         assert!(!without.iter().any(|line| line.starts_with('❯')), "{without:?}");
     }
@@ -3348,19 +3399,19 @@ mod tests {
     #[test]
     fn a_long_typed_line_shows_its_end() {
         let typed = "please also add a test for the empty case and one for the long name";
-        let line = input_line(typed, 43, RICH);
+        let line = input_line(typed, INPUT_HINT, 43, RICH);
         assert_eq!(line, "❯ …he empty case and one for the long name");
         assert!(shown_width(&line) <= 43, "{line}");
-        let short = input_line("go on", 43, RICH);
+        let short = input_line("go on", INPUT_HINT, 43, RICH);
         assert_eq!(short, "❯ go on");
     }
 
     #[test]
     fn wide_characters_count_two_columns_in_the_typing_line() {
         let typed = "日本語のテキストをもっと長く書いてみます";
-        let line = input_line(typed, 23, RICH);
+        let line = input_line(typed, INPUT_HINT, 23, RICH);
         assert_eq!(line, "❯ …と長く書いてみます");
-        let pasted = input_line("first\nsecond", 43, RICH);
+        let pasted = input_line("first\nsecond", INPUT_HINT, 43, RICH);
         assert_eq!(pasted, "❯ first second");
     }
 
@@ -3376,6 +3427,19 @@ mod tests {
         let late = Said::NotSent("too late".to_string());
         let (block, _) = said_block(&late, Last::Bar, 80, RICH);
         assert_eq!(block, "▲  Not sent, the session had already finished: too late\n");
+        let unheard = Said::Unheard("between steps".to_string());
+        let (block, _) = said_block(&unheard, Last::Bar, 80, RICH);
+        assert_eq!(block, "▲  Not sent, no session was listening: between steps\n");
+    }
+
+    #[test]
+    fn the_typing_line_survives_a_new_session_frame() {
+        let mut following = Following::new();
+        following.input = Some("half a thought".to_string());
+        following.tokens = 12;
+        following.reset();
+        assert_eq!(following.input.as_deref(), Some("half a thought"));
+        assert_eq!(following.tokens, 0);
     }
 
     #[test]

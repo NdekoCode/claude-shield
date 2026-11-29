@@ -30,6 +30,7 @@ pub mod system;
 pub mod tasks;
 pub mod tools;
 pub mod transcript;
+pub mod typing;
 pub mod window;
 
 #[cfg(test)]

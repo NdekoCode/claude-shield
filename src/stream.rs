@@ -232,6 +232,8 @@ pub enum Said {
     Typed(String),
     /// A line the owner typed after the session's input had closed, so Claude never read it.
     NotSent(String),
+    /// A line the owner sent while no session listened, such as during the final review.
+    Unheard(String),
 }
 
 /// An agent at work, for its row under the session's.

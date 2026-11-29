@@ -32,6 +32,9 @@ static COOKED: OnceLock<libc::termios> = OnceLock::new();
 static RAW: OnceLock<libc::termios> = OnceLock::new();
 /// Set while a listener runs, so the signal handlers know the terminal is in raw mode.
 static LISTENING: AtomicBool = AtomicBool::new(false);
+/// Set while one of the run's questions reads the owner's answer: the terminal echoes then,
+/// even after Ctrl-Z and `fg`.
+static ASKING: AtomicBool = AtomicBool::new(false);
 static PANIC_HOOK: Once = Once::new();
 
 /// The line the owner is typing, fed with the bytes the terminal sends.
@@ -198,7 +201,8 @@ pub struct Listener {
     stop: Arc<AtomicBool>,
     pause_wanted: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
+    /// Gives back the text left on the line when it stops.
+    thread: Option<JoinHandle<String>>,
 }
 
 impl Listener {
@@ -233,6 +237,7 @@ impl Listener {
     /// Before a question: the thread stops reading, so the answer goes to the question, and the
     /// terminal echoes again. What the owner typed so far stays in the line.
     pub fn pause(&self) {
+        ASKING.store(true, Ordering::SeqCst);
         self.pause_wanted.store(true, Ordering::SeqCst);
         let started = Instant::now();
         while !self.paused.load(Ordering::SeqCst) {
@@ -247,18 +252,33 @@ impl Listener {
     }
 
     pub fn resume(&self) {
+        ASKING.store(false, Ordering::SeqCst);
         set_raw();
         self.pause_wanted.store(false, Ordering::SeqCst);
+    }
+
+    /// Stops reading and puts the terminal back. The text left on the line comes back, keys
+    /// typed since the last read included; any input still unread is thrown away, so it never
+    /// reaches the shell.
+    pub fn finish(mut self) -> String {
+        self.stop_reading()
+    }
+
+    fn stop_reading(&mut self) -> String {
+        self.stop.store(true, Ordering::SeqCst);
+        let Some(thread) = self.thread.take() else {
+            return String::new();
+        };
+        let left = thread.join().unwrap_or_default();
+        discard_unread();
+        leave_raw();
+        left
     }
 }
 
 impl Drop for Listener {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::SeqCst);
-        if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
-        }
-        leave_raw();
+        self.stop_reading();
     }
 }
 
@@ -269,13 +289,15 @@ struct Flags {
 }
 
 /// The reading thread. It never reads while the run is in the background, where a read would
-/// stop it, nor while a question wants the keys. A hung-up terminal ends it.
-fn read_keys(flags: &Flags, text: &dyn Fn(&str), line: &dyn Fn(String)) {
+/// stop it, nor while a question wants the keys. A hung-up terminal ends it. It returns the text
+/// left on the line.
+fn read_keys(flags: &Flags, text: &dyn Fn(&str), line: &dyn Fn(String)) -> String {
     let mut editor = Editor::default();
     let mut buffer = [0_u8; READ_BYTES];
     loop {
         if flags.stop.load(Ordering::SeqCst) {
-            return;
+            read_last_keys(&mut editor, &mut buffer, text, line);
+            return editor.text().to_string();
         }
         if flags.pause_wanted.load(Ordering::SeqCst) {
             flags.paused.store(true, Ordering::SeqCst);
@@ -292,8 +314,8 @@ fn read_keys(flags: &Flags, text: &dyn Fn(&str), line: &dyn Fn(String)) {
         if raw_lost() {
             set_raw();
         }
-        let Some(ready) = wait_for_key() else {
-            return;
+        let Some(ready) = wait_for_key(POLL_MS) else {
+            return editor.text().to_string();
         };
         let question_came = flags.pause_wanted.load(Ordering::SeqCst);
         if !ready || question_came {
@@ -303,30 +325,58 @@ fn read_keys(flags: &Flags, text: &dyn Fn(&str), line: &dyn Fn(String)) {
         if !in_foreground() {
             continue;
         }
-        // SAFETY: read writes at most buffer.len() bytes into the buffer, which outlives the call.
-        let count = unsafe { libc::read(libc::STDIN_FILENO, buffer.as_mut_ptr().cast(), buffer.len()) };
-        if count == 0 {
-            return;
-        }
-        let Ok(count) = usize::try_from(count) else {
-            if interrupted() {
-                continue;
-            }
-            return;
-        };
-        let sent = editor.feed(&buffer[..count]);
-        text(editor.text());
-        for each in sent {
-            line(each);
+        let read = read_keys_once(&mut editor, &mut buffer, text, line);
+        if read == Read::Gone {
+            return editor.text().to_string();
         }
     }
 }
 
-/// Some(true) when a key waits, Some(false) after the poll's time, None for a terminal gone.
-fn wait_for_key() -> Option<bool> {
+#[derive(PartialEq, Eq)]
+enum Read {
+    Keys,
+    Interrupted,
+    Gone,
+}
+
+/// One read of what the terminal holds, fed to the editor: each line Enter sent goes on.
+fn read_keys_once(editor: &mut Editor, buffer: &mut [u8; READ_BYTES], text: &dyn Fn(&str), line: &dyn Fn(String)) -> Read {
+    // SAFETY: read writes at most buffer.len() bytes into the buffer, which outlives the call.
+    let count = unsafe { libc::read(libc::STDIN_FILENO, buffer.as_mut_ptr().cast(), buffer.len()) };
+    if count == 0 {
+        return Read::Gone;
+    }
+    let Ok(count) = usize::try_from(count) else {
+        if interrupted() {
+            return Read::Interrupted;
+        }
+        return Read::Gone;
+    };
+    let sent = editor.feed(&buffer[..count]);
+    text(editor.text());
+    for each in sent {
+        line(each);
+    }
+    Read::Keys
+}
+
+/// The keys typed since the last read, before the reading stops: in the foreground only, where
+/// a read cannot stop the run.
+fn read_last_keys(editor: &mut Editor, buffer: &mut [u8; READ_BYTES], text: &dyn Fn(&str), line: &dyn Fn(String)) {
+    while in_foreground() && wait_for_key(0) == Some(true) {
+        let read = read_keys_once(editor, buffer, text, line);
+        if read != Read::Keys {
+            return;
+        }
+    }
+}
+
+/// Some(true) when a key waits, Some(false) after `timeout` milliseconds, None for a terminal
+/// gone.
+fn wait_for_key(timeout: libc::c_int) -> Option<bool> {
     let mut poll = libc::pollfd { fd: libc::STDIN_FILENO, events: libc::POLLIN, revents: 0 };
     // SAFETY: poll reads and writes one pollfd, which outlives the call.
-    let ready = unsafe { libc::poll(&mut poll, 1, POLL_MS) };
+    let ready = unsafe { libc::poll(&mut poll, 1, timeout) };
     if ready < 0 {
         if interrupted() {
             return Some(false);
@@ -404,9 +454,22 @@ fn raw_of(cooked: libc::termios) -> libc::termios {
     raw
 }
 
+/// What the owner typed after the last read and before the terminal echoes again. Only in the
+/// foreground: in the background the shell owns the terminal and its input.
+fn discard_unread() {
+    if !in_foreground() {
+        return;
+    }
+    // SAFETY: tcflush only drops the terminal's queued input.
+    unsafe {
+        libc::tcflush(libc::STDIN_FILENO, libc::TCIFLUSH);
+    }
+}
+
 fn leave_raw() {
     set_cooked();
     LISTENING.store(false, Ordering::SeqCst);
+    ASKING.store(false, Ordering::SeqCst);
 }
 
 fn set_raw() {
@@ -445,12 +508,19 @@ pub fn restore_for_signal() {
 }
 
 /// For the handler of SIGCONT: raw mode again when the run comes back to the foreground with a
-/// listener still running. Async-signal-safe as `restore_for_signal`.
+/// listener still running, unless a question has the keys. Async-signal-safe as
+/// `restore_for_signal`.
 pub fn raw_again_for_signal() {
-    if !LISTENING.load(Ordering::SeqCst) {
+    let listening = LISTENING.load(Ordering::SeqCst);
+    let asking = ASKING.load(Ordering::SeqCst);
+    if !raw_after_continue(listening, asking) {
         return;
     }
     set_raw();
+}
+
+const fn raw_after_continue(listening: bool, asking: bool) -> bool {
+    listening && !asking
 }
 
 /// A panic in any thread puts the terminal back before the message prints.
@@ -534,6 +604,13 @@ mod tests {
     fn other_control_keys_type_nothing() {
         let (_, left) = typed(&[b"a\x04b\x01c\td"]);
         assert_eq!(left, "abc d");
+    }
+
+    #[test]
+    fn raw_mode_waits_while_a_question_has_the_keys() {
+        assert!(raw_after_continue(true, false));
+        assert!(!raw_after_continue(true, true));
+        assert!(!raw_after_continue(false, false));
     }
 
     #[test]

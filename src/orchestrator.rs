@@ -31,7 +31,7 @@ use crate::savings::{self, Estimate, ModelUsage, RunCall};
 use crate::stream::{self, Said, Stream, Tally};
 use crate::window;
 use crate::{
-    assets, cli, fail, hints, json_value, keyboard, memory, numeric, paths, project, settings_file, strings, system, tools, transcript,
+    assets, cli, fail, hints, json_value, memory, numeric, paths, project, settings_file, strings, system, tools, transcript, typing,
 };
 
 pub const EXIT_OK: i32 = 0;
@@ -911,18 +911,33 @@ fn run_child(program: &Path, args: &[String], cwd: &Path, stdin_text: &str) -> R
     Ok(Completed { status, result: stream.result, stdout: stream.other, stderr })
 }
 
+/// The owner's answer to one of a session's questions, given its place among them.
+type OwnerAnswer<'a> = dyn FnMut(&Question, &str) -> Option<String> + 'a;
+
 /// A session run the SDK's way: the prompt goes on stdin, and a question Claude asks goes to
 /// `answer` while the session waits, then on in the same session. Only this thread talks to the
-/// owner; the reader never waits for an answer, so the session's output keeps flowing.
+/// owner; the reader never waits for an answer, so the session's output keeps flowing. With no
+/// `answer` (`--yes`), the session's rules say nobody answers, and a question asked anyway is
+/// denied at once.
 fn run_live(
     program: &Path,
     args: &[String],
     cwd: &Path,
     prompt: &str,
-    answer: &mut dyn FnMut(&Question, &str) -> Option<String>,
+    answer: Option<&mut OwnerAnswer<'_>>,
 ) -> Result<LiveRun> {
     let mut command = Command::new(program);
-    command.args(args).current_dir(cwd).env(ORCHESTRATED_ENV, "1").env(LIVE_QUESTIONS_ENV, "1");
+    command.args(args).current_dir(cwd).env(ORCHESTRATED_ENV, "1");
+    // Removed, not only left unset: a run started from a live session would pass it on.
+    command.env_remove(LIVE_QUESTIONS_ENV);
+    if answer.is_some() {
+        command.env(LIVE_QUESTIONS_ENV, "1");
+    }
+    let mut nobody = |_: &Question, _: &str| None;
+    let answer: &mut OwnerAnswer<'_> = match answer {
+        Some(owner) => owner,
+        None => &mut nobody,
+    };
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     let mut child = match spawn_tracked(&mut command) {
         Ok(child) => child,
@@ -938,7 +953,12 @@ fn run_live(
     let _ = input.send(Input::Line(dialogue::user_message(prompt)));
     let open = Arc::new(Mutex::new(true));
     let owner = Owner::new(input.clone(), heard_by_waiter.clone(), Arc::clone(&open));
-    let listener = typing_line(heard_by_waiter.clone());
+    let typed_to = heard_by_waiter.clone();
+    let routed = typing::route(Box::new(move |line| {
+        let _ = typed_to.send(Heard::Typed(line));
+    }));
+    // A run that came back to the front since it started gets its typing line here.
+    typing::listen();
     let stdout = read_stream(child.stdout.take(), cwd.to_path_buf(), Some(owner));
     let stderr = drain(child.stderr.take());
     let waiter = thread::spawn(move || {
@@ -946,12 +966,10 @@ fn run_live(
         CHILD_PID.store(0, Ordering::SeqCst);
         let _ = heard_by_waiter.send(Heard::Exited(waited));
     });
-    let owner_side = OwnerSide { input: &input, open: &open, listener: listener.as_ref() };
+    let owner_side = OwnerSide { input: &input, open: &open };
     let waited = owner_turns(&heard, &owner_side, answer);
-    if listener.is_some() {
-        progress::typing(false);
-    }
-    drop(listener);
+    drop(routed);
+    show_unsent(&heard);
     drop(input);
     let _ = waiter.join();
     let followed = streamed(stdout)?;
@@ -966,26 +984,20 @@ fn run_live(
     Ok(LiveRun { completed, started: followed.started })
 }
 
-/// The typing line under the live area while the session works, when the owner is at a terminal
-/// and the rail is open. Each line the owner sends comes back to `owner_turns` as `Heard::Typed`.
-fn typing_line(heard: Sender<Heard>) -> Option<keyboard::Listener> {
-    if !progress::is_open() {
-        return None;
+/// Lines the owner sent after the session exited and before its route closed: none reached it.
+fn show_unsent(heard: &Receiver<Heard>) {
+    for message in heard.try_iter() {
+        if let Heard::Typed(line) = message {
+            progress::typed_line(&line, false);
+        }
     }
-    let sent = move |line: String| {
-        let _ = heard.send(Heard::Typed(line));
-    };
-    let listener = keyboard::Listener::start(progress::typed, sent)?;
-    progress::typing(true);
-    Some(listener)
 }
 
-/// What the owner's side of a live session talks to: the session's stdin, whether it is still
-/// open, and the typing line, which steps aside while a question waits.
+/// What the owner's side of a live session talks to: the session's stdin, and whether it is
+/// still open. The typing line steps aside by itself while a question reads the owner's answer.
 struct OwnerSide<'a> {
     input: &'a Sender<Input>,
     open: &'a Mutex<bool>,
-    listener: Option<&'a keyboard::Listener>,
 }
 
 /// Answers the session's questions and passes on the owner's typed lines until it exits. None
@@ -998,13 +1010,7 @@ fn owner_turns(
     for message in heard {
         match message {
             Heard::Asked { id, questions, input: asked } => {
-                if let Some(listener) = side.listener {
-                    listener.pause();
-                }
                 let reply = owner_reply(&id, &questions, &asked, answer);
-                if let Some(listener) = side.listener {
-                    listener.resume();
-                }
                 let _ = side.input.send(Input::Line(reply));
             }
             Heard::Typed(line) => {
@@ -1577,29 +1583,32 @@ impl Orchestrator {
         Ok(configured.clone())
     }
 
-    /// The owner answers a session's questions as they come only on the rail, when the run asks
-    /// the owner anyway (no `--yes`), the session reads no piped input, and this claude has not
-    /// refused the live options.
-    fn live_questions(&self, request: &Request) -> bool {
+    /// A session runs live, with the owner's typing line under it, only on the rail, with the
+    /// owner at a terminal, no piped input, and a claude that has not refused the live options.
+    /// Whether the owner also answers its questions is `--yes`'s call, apart from this.
+    fn runs_live(&self, request: &Request) -> bool {
         let on_rail = progress::is_open();
         let owner_there = io::stdin().is_terminal();
-        let owner_answers = owner_there && !self.assume_yes;
         let input_free = request.stdin_text.is_empty();
         let claude_can = !self.old_claude;
-        on_rail && owner_answers && input_free && claude_can
+        on_rail && owner_there && input_free && claude_can
     }
 
     /// A claude that refuses the live options exits before its `init` event; it runs again as
     /// `-p`, and so does every later session of the run.
     fn run_session(&mut self, claude: &Path, request: &Request, mode: &Value, settings: String) -> Result<Completed> {
-        let live = self.live_questions(request);
+        let live = self.runs_live(request);
         if !live {
             let args = self.claude_arguments(request, mode, settings, false)?;
             return run_child(claude, &args, &self.root, &request.stdin_text);
         }
         let args = self.claude_arguments(request, mode, settings.clone(), true)?;
-        let mut answer = owner_answer;
-        let run = run_live(claude, &args, &self.root, &request.prompt, &mut answer)?;
+        let mut owner = owner_answer;
+        let mut answer: Option<&mut OwnerAnswer<'_>> = None;
+        if !self.assume_yes {
+            answer = Some(&mut owner);
+        }
+        let run = run_live(claude, &args, &self.root, &request.prompt, answer)?;
         if !refused_live(&run) {
             return Ok(run.completed);
         }
@@ -2303,6 +2312,8 @@ impl Orchestrator {
     /// The task memory the EPIC_TASK.md marker names is continued, or closed when its plan is done;
     /// other task memory is archived as for any new task.
     fn run_epic_task(&mut self, task: &str, yes: bool) -> Result<i32> {
+        // `run` sets it too, but a task continued from its handoff goes to `resume` instead.
+        self.assume_yes = yes;
         let marker = memory::epic_task_marker(&self.root)?;
         let marker_names_task = marker.as_deref() == Some(task);
         if marker_names_task {
@@ -2707,7 +2718,7 @@ echo closed >> "$log"
                 asked.push(question.clone());
                 dialogue::answer_of(question, typed)
             };
-            let run = run_live(&program, &args, &cwd, "fix the toggle", &mut answer).unwrap();
+            let run = run_live(&program, &args, &cwd, "fix the toggle", Some(&mut answer)).unwrap();
             let _ = sender.send((run, asked));
         });
         receiver.recv_timeout(Duration::from_secs(30)).expect("the live session never ended")
@@ -2762,6 +2773,41 @@ echo closed >> "$log"
         assert_eq!(asked.len(), 1);
         let lines = logged(&log);
         let decision = &lines[2]["response"]["response"];
+        assert_eq!(decision["behavior"], "deny");
+        assert_eq!(decision["message"], NO_ANSWER);
+    }
+
+    /// A claude that logs whether the run says the owner answers, asks one question, logs the
+    /// reply, then ends.
+    const YES_RUN_CLAUDE: &str = r#"#!/bin/sh
+log="$1"
+shift
+printf 'live: %s\n' "${CLAUDE_SHIELD_LIVE_QUESTIONS:-unset}" >> "$log"
+read -r line
+read -r line
+echo '{"type":"system","subtype":"init","session_id":"s","tools":["AskUserQuestion"]}'
+echo '{"type":"control_request","request_id":"r-1","request":{"subtype":"can_use_tool","tool_name":"AskUserQuestion","input":{"questions":[{"question":"Which color?","header":"Color","options":[{"label":"red"},{"label":"blue"}],"multiSelect":false}]}}}'
+read -r line; printf '%s\n' "$line" >> "$log"
+echo '{"type":"result","subtype":"success","is_error":false,"result":"Picked red.","session_id":"s"}'
+"#;
+
+    #[test]
+    fn a_question_in_a_yes_run_is_denied_without_waiting() {
+        let dir = TempDir::new();
+        let claude = fake_claude(dir.path(), YES_RUN_CLAUDE);
+        let log = dir.path().join("stdin.log");
+        let args = vec![log.to_string_lossy().to_string()];
+        let cwd = dir.path().to_path_buf();
+        let (sender, receiver) = mpsc::channel();
+        thread::spawn(move || {
+            let run = run_live(&claude, &args, &cwd, "fix the toggle", None).unwrap();
+            let _ = sender.send(run);
+        });
+        let run = receiver.recv_timeout(Duration::from_secs(30)).expect("the session waited for an answer");
+        assert!(run.completed.status.success());
+        let lines = logged(&log);
+        assert_eq!(lines[0], "live: unset");
+        let decision = &lines[1]["response"]["response"];
         assert_eq!(decision["behavior"], "deny");
         assert_eq!(decision["message"], NO_ANSWER);
     }
@@ -2844,7 +2890,7 @@ echo closed >> "$log"
         let open = Mutex::new(true);
         heard.send(Heard::Typed("also add tests".to_string())).unwrap();
         heard.send(exited()).unwrap();
-        let side = OwnerSide { input: &input, open: &open, listener: None };
+        let side = OwnerSide { input: &input, open: &open };
         let mut answer = |_: &Question, _: &str| None;
         let waited = owner_turns(&owner_hears, &side, &mut answer);
         assert!(waited.is_some_and(|status| status.is_ok()));
@@ -2865,7 +2911,7 @@ echo closed >> "$log"
         assert!(!send_typed(&input, &open, "too late"));
         heard.send(Heard::Typed("too late".to_string())).unwrap();
         heard.send(exited()).unwrap();
-        let side = OwnerSide { input: &input, open: &open, listener: None };
+        let side = OwnerSide { input: &input, open: &open };
         let mut answer = |_: &Question, _: &str| None;
         owner_turns(&owner_hears, &side, &mut answer);
         assert!(inputs.try_recv().is_err(), "a line went after the close");
