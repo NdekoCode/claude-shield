@@ -4,7 +4,11 @@ Thanks for taking the time to help. Bug reports, fixes and small focused feature
 
 ## Build and test
 
-You need macOS or Linux, Rust 1.89 or newer and git. Claude Code is not needed to run the tests.
+You need macOS or Linux, Rust 1.89 or newer and git. Claude Code is not needed to run the tests. The npm launcher has its own tests, which need Node.js 18 or newer:
+
+```bash
+node --test packaging/npm/cli.test.js
+```
 
 ```bash
 cargo test
@@ -14,7 +18,7 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 ```
 
-Both must pass before a pull request is merged, and CI runs them on Linux and macOS with Rust 1.89.
+They must pass before a pull request is merged, and CI runs them on Linux and macOS with Rust 1.89.
 
 The suite runs every hook the way Claude Code does, installs into a temporary HOME, and drives `claude-shield run` with a fake `claude` that plays a script. It never reads or writes your real `~/.claude` or `~/.claude-shield`.
 
@@ -26,6 +30,59 @@ A few tests need more than a plain process:
 `make test` passes `--offline` to cargo, which only works once the crates are in your local cache. Use `cargo test` on a fresh clone, or `make test CARGO_FLAGS=`.
 
 To try your build for real, run `./install.sh` from your checkout. `./uninstall.sh` puts your Claude Code settings back.
+
+## Install tests
+
+The release archives, the npm packages and the Homebrew formula are made from one `dist/` folder. To make it, add the Rust targets once, then build the four archives:
+
+```bash
+rustup target add aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl
+```
+
+```bash
+for target in aarch64-apple-darwin x86_64-apple-darwin aarch64-unknown-linux-musl x86_64-unknown-linux-musl; do packaging/archive.sh "$target" dist; done
+```
+
+```bash
+packaging/checksums.sh dist
+```
+
+```bash
+node packaging/npm/build.mjs dist
+```
+
+The Linux targets link with the `rust-lld` that ships with Rust (`.cargo/config.toml`), so no cross toolchain is needed. Building the Mac archives needs a Mac.
+
+`packaging/test-installs.sh dist` then installs claude-shield the way a new user would, with npx, pnpm dlx, bunx and the unpacked archive, each in a new HOME with new caches, and checks the install, `doctor`, the hook, `update` and `uninstall`. The npm methods install from a local [Verdaccio](https://verdaccio.org) registry that the script starts, so nothing is published. Name the methods to run fewer or more of them; the comment at the top of the script lists them and its variables. The brew method needs `SHIELD_BREW` set to a Homebrew that does not have claude-shield, best a throwaway one.
+
+To run the same test on Linux, in a new container:
+
+```bash
+packaging/test-installs-docker.sh node:24-bookworm-slim linux/arm64 dist archive npx pnpm bunx omit-optional
+```
+
+## Cutting a release
+
+The release workflow (`.github/workflows/release.yml`) runs on a `v<version>` tag. It checks that the tag matches `Cargo.toml`, builds the four archives, runs the install tests on new macOS and Linux runners, then publishes the GitHub release, the npm packages and the Homebrew formula. Run by hand from the Actions tab, it is a dry run: it builds and tests, and publishes nothing.
+
+1. Set the new version in `Cargo.toml`, run `cargo build` so `Cargo.lock` follows, and commit.
+2. Optionally, run the Release workflow by hand on that commit.
+3. Tag the commit and push the tag:
+
+```bash
+git tag v0.2.0
+```
+
+```bash
+git push origin v0.2.0
+```
+
+One-time setup, before the first release:
+
+- **Homebrew tap.** Create the public repository `NdekoCode/homebrew-tap` with a README, so it has a default branch. Make a fine-grained token with read and write access to its contents only, and save it in this repository as the Actions secret `HOMEBREW_TAP_TOKEN`. Without the secret, the workflow skips the tap.
+- **npm.** Trusted publishing can only be set on a package that exists, so the first version of the five packages is published by hand, after the GitHub release exists: `gh release download v<version> --dir dist`, then `node packaging/npm/build.mjs dist`, `npm login` and `packaging/npm/publish.sh dist/npm`. Then, on npmjs.com, add a trusted publisher to each of the five packages (GitHub Actions, repository `NdekoCode/claude-shield`, workflow `release.yml`) and set the repository variable `NPM_TRUSTED_PUBLISHING` to `true`. Until then, the workflow skips npm.
+
+`packaging/npm/publish.sh` skips a version the registry already has, and the release and tap steps can run again, so a release that failed halfway is finished by running the failed job again.
 
 ## Where things live
 

@@ -28,3 +28,5 @@ jobs:
         run: cargo test --locked
       - name: Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
+      - name: npm launcher tests
+        run: node --test packaging/npm/cli.test.js

@@ -25,8 +25,8 @@ claude-shield is a companion for Claude Code that cuts token use on Pro and Max 
 
 - macOS or Linux. Windows is not supported: the program relies on Unix signals and process groups.
 - [Claude Code](https://code.claude.com/docs/en/setup).
-- Rust 1.89 or newer, with cargo, to build the program: [rustup.rs](https://rustup.rs).
-- git.
+- To install with npm, pnpm or bun: Node.js 18 or newer. With Homebrew or a release archive, nothing more.
+- To build from source: Rust 1.89 or newer, with cargo ([rustup.rs](https://rustup.rs)), and git.
 
 The headless commands (`run`, `quick`, `go`, `resume`, `ship`, `epic --run`) use `claude -p`, so the `claude` command must be logged in in your terminal.
 
@@ -40,23 +40,80 @@ Three companion tools are optional. The install asks before it adds each one, us
 
 ## Install
 
+Pick one way. Each one gets the program onto your machine and ends with `claude-shield install`, which adds the hooks, skills and agents to Claude Code.
+
+With npm, pnpm or bun, one command does both:
+
+```bash
+npx @ndekocode/claude-shield install
+```
+
+```bash
+pnpm dlx @ndekocode/claude-shield install
+```
+
+```bash
+bunx @ndekocode/claude-shield install
+```
+
+The package is `@ndekocode/claude-shield`. The unscoped `claude-shield` package on npm is another project.
+
+With Homebrew, on macOS or Linux:
+
+```bash
+brew install ndekocode/tap/claude-shield
+```
+
+```bash
+claude-shield install
+```
+
+Use the full name `ndekocode/tap/claude-shield`: Homebrew only loads formulae from a tap you trust, and installing by the full name trusts this one.
+
+From a release archive: download the archive for your machine from the [latest release](https://github.com/NdekoCode/claude-shield/releases/latest), unpack it and run the program inside. The Linux programs are static, so they run on any distribution.
+
+| Machine | Archive |
+| --- | --- |
+| Mac with Apple silicon | `claude-shield-aarch64-apple-darwin.tar.gz` |
+| Mac with Intel | `claude-shield-x86_64-apple-darwin.tar.gz` |
+| Linux on arm64 | `claude-shield-aarch64-unknown-linux-musl.tar.gz` |
+| Linux on x86_64 | `claude-shield-x86_64-unknown-linux-musl.tar.gz` |
+
+```bash
+curl -fLO https://github.com/NdekoCode/claude-shield/releases/latest/download/claude-shield-aarch64-apple-darwin.tar.gz
+```
+
+```bash
+tar -xzf claude-shield-aarch64-apple-darwin.tar.gz
+```
+
+```bash
+./claude-shield-aarch64-apple-darwin/claude-shield install
+```
+
+The release also holds `checksums.txt`, with the SHA-256 of each archive. The macOS programs are not signed: if macOS refuses to open one you downloaded in a browser, remove the quarantine flag with `xattr -d com.apple.quarantine ./claude-shield-*/claude-shield`, then run the install again. A download with curl is not flagged.
+
+From source, with Rust and git:
+
 ```bash
 git clone https://github.com/NdekoCode/claude-shield.git
 cd claude-shield
 ./install.sh
 ```
 
-The script builds the program with cargo, which takes a minute or two the first time, then the program installs itself. A first install asks which profile to use: `pro20` for Claude Pro ($20) or `max100` for Claude Max ($100). With no terminal to ask on, it takes `pro20`.
+The script builds the program with cargo, which takes a minute or two the first time, then runs its `claude-shield install`.
 
-Options:
+A first install asks which profile to use: `pro20` for Claude Pro ($20) or `max100` for Claude Max ($100). With no terminal to ask on, it takes `pro20`.
 
-- `./install.sh --with-tools` adds every companion tool without asking, and `./install.sh --no-tools` adds none. With neither, the install asks about each tool, or adds none when there is no terminal to ask on.
-- `./install.sh --profile max100` applies that profile and sets its model keys even where you already have values.
+Options, for `claude-shield install` and `./install.sh` alike:
+
+- `--with-tools` adds every companion tool without asking, and `--no-tools` adds none. With neither, the install asks about each tool, or adds none when there is no terminal to ask on.
+- `--profile max100` applies that profile and sets its model keys even where you already have values.
 
 What the install writes:
 
-- `~/.claude-shield/`: the program, `config.json`, `installed.json`, settings backups, session state, logs and the savings history.
-- `~/.local/bin/claude-shield`: a link to the program. When `~/.local/bin` is not on your PATH, the install prints the line that adds it for your shell.
+- `~/.claude-shield/`: a copy of the program, `config.json`, `installed.json`, settings backups, session state, logs and the savings history. The hooks run that copy, so clearing the npm cache or removing the archive does not break them.
+- `~/.local/bin/claude-shield`: a link to the program. When `~/.local/bin` is not on your PATH, the install prints the line that adds it for your shell. A Homebrew install makes no link, since Homebrew already puts `claude-shield` on your PATH.
 - Three skills in `~/.claude/skills/` and two agents in `~/.claude/agents/`, all named `shield-*`.
 - `~/.claude/settings.json`: the hook entries, plus the profile's model, advisor and effort, and `promptSuggestionEnabled` and `awaySummaryEnabled` set to false, only where you have no value yet. A backup is taken before every write.
 
@@ -139,6 +196,13 @@ The install sets the main model, the advisor and the effort only where you have 
 
 ### Update
 
+Update the same way you installed. `claude-shield update` prints the command for your install when it cannot do the update itself.
+
+- npm, pnpm or bun: run the install again with `@latest`, such as `npx @ndekocode/claude-shield@latest install`.
+- Homebrew: `brew upgrade claude-shield`, then `claude-shield install`. Until you run the install, `claude-shield doctor` warns that the hooks still use the older copy.
+- Release archive: download the new archive and run its `claude-shield install`.
+- From source:
+
 ```bash
 claude-shield update
 ```
@@ -147,13 +211,17 @@ It runs `git pull` in the checkout you installed from, builds it with cargo and 
 
 ### Uninstall
 
-From the checkout:
-
 ```bash
-./uninstall.sh
+claude-shield uninstall
 ```
 
-It puts your settings back, key by key, unless you changed a key yourself since the install. Add `--purge` to also delete `~/.claude-shield`, savings history included. Project folders named `.claude-shield/` stay, since they hold your plans and decisions. The companion tools stay too, and the uninstall prints how to remove each one.
+It removes the hooks, skills, agents and program, and puts your settings back, key by key, unless you changed a key yourself since the install. Add `--purge` to also delete `~/.claude-shield`, savings history included. Project folders named `.claude-shield/` stay, since they hold your plans and decisions. The companion tools stay too, and the uninstall prints how to remove each one. From a checkout, `./uninstall.sh` does the same.
+
+After a Homebrew install, also remove the formula:
+
+```bash
+brew uninstall claude-shield
+```
 
 ## Trade-offs
 

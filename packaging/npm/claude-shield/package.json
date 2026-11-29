@@ -1,0 +1,21 @@
+{
+  "name": "@ndekocode/claude-shield",
+  "version": "0.0.0",
+  "description": "Token-saving guardrails and multi-session runs for Claude Code",
+  "license": "MIT",
+  "homepage": "https://github.com/NdekoCode/claude-shield#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/NdekoCode/claude-shield.git"
+  },
+  "bin": {
+    "claude-shield": "bin/cli.js"
+  },
+  "files": [
+    "bin/cli.js"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {}
+}

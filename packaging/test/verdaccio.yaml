@@ -1,0 +1,15 @@
+# A local npm registry for the install tests: it holds only the packages published to it and
+# never reaches the public registry, so a test can only pass with the packages built here.
+storage: ./storage
+auth:
+  htpasswd:
+    file: ./htpasswd
+    max_users: 10
+uplinks: {}
+packages:
+  '@ndekocode/*':
+    access: $all
+    publish: $authenticated
+  '**':
+    access: $all
+log: { type: stdout, format: pretty, level: warn }

@@ -230,7 +230,7 @@ fn check_program(report: &mut Report) {
     }
     report.add(
         FAIL,
-        format!("The program {shown} is missing, so the hooks do nothing. Run ./install.sh from your claude-shield checkout."),
+        format!("The program {shown} is missing, so the hooks do nothing. Run `claude-shield install`."),
     );
 }
 
@@ -308,16 +308,23 @@ fn installed_version() -> Option<String> {
 
 fn check_installed_version(report: &mut Report) {
     let Some(installed) = installed_version() else {
-        report.add(FAIL, "claude-shield is not installed. Run ./install.sh from the checkout.");
+        report.add(FAIL, "claude-shield is not installed. Run `claude-shield install`.");
         return;
     };
     let shield_home = paths::shield_home();
     let shown = shield_home.display();
     report.add(OK, format!("claude-shield {installed} installed in {shown}."));
     let version = paths::version();
-    if installed != version {
-        report.add(WARN, format!("This copy is {version} but {installed} is installed. Run `claude-shield update`."));
+    if installed == version {
+        return;
     }
+    // After `brew upgrade` or a newer npm package, this copy is the new one: installing it is the
+    // update.
+    let mut fix = "claude-shield update";
+    if install::installed_from_a_package() {
+        fix = "claude-shield install";
+    }
+    report.add(WARN, format!("This copy is {version} but {installed} is installed. Run `{fix}`."));
 }
 
 fn check_install(report: &mut Report, settings: &Map<String, Value>) -> Result<()> {
@@ -325,9 +332,11 @@ fn check_install(report: &mut Report, settings: &Map<String, Value>) -> Result<(
     check_hooks(report, settings);
     check_assets(report);
     let link = paths::bin_link();
-    if !system::exists(&link) {
+    // Homebrew's own bin folder holds the command: the install makes no link then.
+    let needs_link = !install::installed_from_homebrew();
+    if needs_link && !system::exists(&link) {
         let shown = link.display();
-        report.add(WARN, format!("{shown} is missing: the `claude-shield` command only works from the checkout."));
+        report.add(WARN, format!("{shown} is missing, so your terminal may not find `claude-shield`. Run `claude-shield install`."));
     }
     Ok(())
 }

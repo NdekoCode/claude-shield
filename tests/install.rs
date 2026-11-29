@@ -1063,7 +1063,7 @@ mod update_test {
         let case = Case::new();
         let result = case.update();
         assert_eq!(result.code, 1);
-        let expected = "Result: no install found. Run ./install.sh from a claude-shield checkout first.\n";
+        let expected = "Result: no install found. Run `claude-shield install` first.\n";
         assert_eq!(result.stdout, expected);
     }
 
@@ -1073,7 +1073,7 @@ mod update_test {
         case.install();
         let result = case.update();
         assert_eq!(result.code, 1);
-        let expected = "Result: this install has no checkout to update from. Run ./install.sh from a new claude-shield checkout.\n";
+        let expected = "Result: this install has no checkout to update from. Download the latest release from https://github.com/NdekoCode/claude-shield/releases/latest and run its `claude-shield install`, or run ./install.sh from a new checkout.\n";
         assert_eq!(result.stdout, expected);
     }
 
@@ -1292,5 +1292,171 @@ mod run_test {
         let child_settings = case.sandbox.fake_calls()[0].settings();
         let events: Vec<&String> = child_settings["hooks"].as_object().unwrap().keys().collect();
         assert_eq!(events, ["PreToolUse"]);
+    }
+}
+
+/// An install run by a binary that Homebrew or an npm package manager put on disk records where it
+/// came from, so `update` and `doctor` give that channel's commands.
+mod channel_test {
+    use super::*;
+
+    const NPM_PLATFORM_FOLDER: &str = "npm-cache/_npx/1a2b3c/node_modules/@ndekocode/claude-shield-darwin-arm64/bin";
+    const HOMEBREW_CELLAR_FOLDER: &str = "homebrew/Cellar/claude-shield/0.1.0/bin";
+
+    /// A copy of the test binary in `folder` under the sandbox, as a package manager leaves it.
+    fn binary_in(case: &Case, folder: &str) -> PathBuf {
+        let folder = case.sandbox.tmp.join(folder);
+        fs::create_dir_all(&folder).unwrap();
+        let copy = folder.join("claude-shield");
+        fs::copy(BIN, &copy).unwrap();
+        fs::set_permissions(&copy, fs::Permissions::from_mode(0o755)).unwrap();
+        copy
+    }
+
+    /// Homebrew's `<prefix>/bin/claude-shield`, a link into the Cellar, as `brew install` makes it.
+    fn homebrew_binary(case: &Case) -> PathBuf {
+        let cellar_binary = binary_in(case, HOMEBREW_CELLAR_FOLDER);
+        let bin = case.sandbox.tmp.join("homebrew/bin");
+        fs::create_dir_all(&bin).unwrap();
+        let link = bin.join("claude-shield");
+        std::os::unix::fs::symlink(&cellar_binary, &link).unwrap();
+        link
+    }
+
+    fn npm_binary(case: &Case) -> PathBuf {
+        binary_in(case, NPM_PLATFORM_FOLDER)
+    }
+
+    fn link(case: &Case) -> PathBuf {
+        case.sandbox.home.join(".local/bin/claude-shield")
+    }
+
+    fn installed_copy(case: &Case) -> PathBuf {
+        case.shield_home.join("bin/claude-shield")
+    }
+
+    impl Case {
+        /// `program install --no-tools`, with `variables` set before it in the shell.
+        fn install_from(&self, program: &Path, variables: &str) -> Output {
+            let script = format!("{variables} \"{}\" install --no-tools", program.display());
+            let result = self.sandbox.shell(&script, "");
+            assert_eq!(result.code, 0, "{}", result.both());
+            result
+        }
+
+        fn settings_text(&self) -> String {
+            fs::read_to_string(self.claude_dir.join("settings.json")).unwrap()
+        }
+    }
+
+    #[test]
+    fn install_from_homebrew_records_brew_and_makes_no_link() {
+        let case = Case::with_user_settings();
+        let program = homebrew_binary(&case);
+        case.install_from(&program, "");
+        let manifest = case.manifest();
+        assert_eq!(manifest["channel"], json!("brew"));
+        assert!(is_gone(&link(&case)), "Homebrew's own bin folder is on PATH, a second link would shadow it");
+        let copy = installed_copy(&case);
+        assert!(copy.is_file());
+        let settings = case.settings_text();
+        let quoted_command = json!(hook_command_on(&copy)).to_string();
+        assert!(settings.contains(&quoted_command), "{settings}");
+        assert!(!settings.contains("Cellar"), "the hooks never run the Cellar binary: {settings}");
+    }
+
+    #[test]
+    fn install_from_homebrew_removes_our_link_and_the_old_checkout() {
+        let case = Case::with_user_settings();
+        let crate_manifest = ("Cargo.toml", "[package]\nname = \"claude-shield\"\n");
+        let checkout = case.sandbox.make_repo("old-checkout", &[crate_manifest]);
+        let source = checkout.display().to_string();
+        case.cli_ok(&["install", "--no-tools", "--source", &source]);
+        assert!(!is_gone(&link(&case)));
+        let program = homebrew_binary(&case);
+        case.install_from(&program, "");
+        let manifest = case.manifest();
+        assert_eq!(manifest["channel"], json!("brew"));
+        assert!(manifest.get("source").is_none(), "{manifest}");
+        assert!(is_gone(&link(&case)));
+    }
+
+    #[test]
+    fn install_from_npm_records_the_runner() {
+        let case = Case::with_user_settings();
+        let program = npm_binary(&case);
+        case.install_from(&program, "npm_config_user_agent='pnpm/10.20.0 npm/? node/v24.12.0 darwin arm64'");
+        let manifest = case.manifest();
+        assert_eq!(manifest["channel"], json!("npm"));
+        assert_eq!(manifest["runner"], json!("pnpm"));
+        let pointed = fs::read_link(link(&case)).unwrap();
+        assert_eq!(pointed, installed_copy(&case), "npx leaves nothing on PATH, so the link stays");
+        let settings = case.settings_text();
+        assert!(!settings.contains("node_modules"), "the hooks never run the cached binary: {settings}");
+    }
+
+    #[test]
+    fn reinstall_through_the_installed_copy_keeps_the_channel() {
+        let case = Case::with_user_settings();
+        let program = npm_binary(&case);
+        case.install_from(&program, "npm_config_user_agent='bun/1.3.0 npm/? node/v24.3.0 darwin arm64'");
+        case.install_from(&link(&case), "");
+        let manifest = case.manifest();
+        assert_eq!(manifest["channel"], json!("npm"));
+        assert_eq!(manifest["runner"], json!("bun"));
+    }
+
+    #[test]
+    fn update_after_homebrew_names_brew_upgrade() {
+        let case = Case::with_user_settings();
+        let program = homebrew_binary(&case);
+        case.install_from(&program, "");
+        let result = case.sandbox.cli(&["update"]);
+        assert_eq!(result.code, 1, "{}", result.both());
+        let expected = "Result: claude-shield came from Homebrew. To update, run `brew upgrade claude-shield`, then `claude-shield install`.\n";
+        assert_eq!(result.stdout, expected);
+    }
+
+    #[test]
+    fn update_after_npm_names_the_runner() {
+        let agents = [
+            ("npm_config_user_agent='npm/11.6.2 node/v24.12.0 darwin arm64 workspaces/false'", "npx"),
+            ("npm_config_user_agent='pnpm/10.20.0 npm/? node/v24.12.0 darwin arm64'", "pnpm dlx"),
+            ("npm_config_user_agent='bun/1.3.0 npm/? node/v24.3.0 darwin arm64'", "bunx"),
+            ("", "npx"),
+        ];
+        for (variables, runner) in agents {
+            let case = Case::with_user_settings();
+            let program = npm_binary(&case);
+            case.install_from(&program, variables);
+            let result = case.sandbox.cli(&["update"]);
+            assert_eq!(result.code, 1, "{}", result.both());
+            let expected = format!("Result: claude-shield came from npm. To update, run `{runner} @ndekocode/claude-shield@latest install`.\n");
+            assert_eq!(result.stdout, expected, "with {variables:?}");
+        }
+    }
+
+    #[test]
+    fn doctor_after_brew_upgrade_says_to_install_the_new_copy() {
+        let case = Case::with_user_settings();
+        let program = homebrew_binary(&case);
+        case.install_from(&program, "");
+        let manifest_path = case.shield_home.join("installed.json");
+        let mut manifest = case.manifest();
+        manifest["version"] = json!("0.0.1");
+        write(&manifest_path, &format!("{manifest}\n"));
+        let script = format!("\"{}\" doctor", program.display());
+        let result = case.sandbox.shell(&script, "");
+        assert!(result.stdout.contains("is installed. Run `claude-shield install`."), "{}", result.stdout);
+    }
+
+    #[test]
+    fn doctor_after_homebrew_does_not_ask_for_the_link() {
+        let case = Case::with_user_settings();
+        let program = homebrew_binary(&case);
+        case.install_from(&program, "");
+        let result = case.sandbox.cli(&["doctor"]);
+        assert!(!result.stdout.contains("claude-shield is missing"), "{}", result.stdout);
+        assert!(!result.stdout.contains("may not find `claude-shield`"), "{}", result.stdout);
     }
 }

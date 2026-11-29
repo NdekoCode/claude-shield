@@ -45,6 +45,10 @@ const TOOL_UPGRADES: [(&tools::Tool, &[&str]); 2] = [
     (&tools::TOOLS[2], &["npm", "install", "-g", "@caveman-ai/cli@latest"]),
 ];
 const UPDATE_HINT: &str = "Open a new Claude session to use the new version.";
+const CHANNEL_BREW: &str = "brew";
+const CHANNEL_NPM: &str = "npm";
+const NPM_PACKAGE: &str = "@ndekocode/claude-shield";
+const RELEASES_URL: &str = "https://github.com/NdekoCode/claude-shield/releases/latest";
 
 fn is_named_part(part: &&[u8]) -> bool {
     let is_empty = part.is_empty();
@@ -488,6 +492,93 @@ fn record_source(manifest: &mut Map<String, Value>, source: Option<&Path>) -> Re
     Ok(())
 }
 
+/// The package manager that put `running` on disk, read from its real path: Homebrew keeps each
+/// formula under <prefix>/Cellar/<name>/<version>/bin, and npm, pnpm and bun keep packages under a
+/// node_modules folder. None for any other place, the installed copy included.
+fn package_channel(running: &Path) -> Option<&'static str> {
+    let parts: Vec<&OsStr> = running.iter().collect();
+    let cellar = OsStr::new("Cellar");
+    let name = OsStr::new("claude-shield");
+    let in_cellar = parts.windows(2).any(|pair| pair[0] == cellar && pair[1] == name);
+    if in_cellar {
+        return Some(CHANNEL_BREW);
+    }
+    let node_modules = OsStr::new("node_modules");
+    let in_node_modules = parts.contains(&node_modules);
+    if in_node_modules {
+        return Some(CHANNEL_NPM);
+    }
+    None
+}
+
+/// The tool that ran the npm package, from the user agent npm, pnpm, bun and yarn set for the
+/// programs they start: "pnpm/10.20.0 npm/? node/v24.12.0 darwin arm64" gives "pnpm".
+fn npm_runner(user_agent: Option<&str>) -> &'static str {
+    let agent = user_agent.unwrap_or("");
+    let product = agent.split_whitespace().next().unwrap_or("");
+    let name = product.split('/').next().unwrap_or("");
+    match name {
+        "pnpm" => "pnpm",
+        "bun" => "bun",
+        "yarn" => "yarn",
+        _ => "npm",
+    }
+}
+
+/// The command that runs the latest npm package with `runner`.
+fn npm_run_command(runner: &str) -> &'static str {
+    match runner {
+        "pnpm" => "pnpm dlx",
+        "bun" => "bunx",
+        "yarn" => "yarn dlx",
+        _ => "npx",
+    }
+}
+
+/// Records where this install came from. A given --source is a checkout. A binary that Homebrew
+/// or an npm package manager put on disk records that channel and drops the recorded checkout, so
+/// `update` never rebuilds an old checkout over it. Any other binary, the installed copy
+/// reinstalling itself included, keeps what was recorded.
+fn record_origin(manifest: &mut Map<String, Value>, source: Option<&Path>, running: &Path) -> Result<()> {
+    if source.is_some() {
+        manifest.shift_remove("channel");
+        manifest.shift_remove("runner");
+        return record_source(manifest, source);
+    }
+    let real = system::realpath(running)?;
+    let Some(channel) = package_channel(&real) else {
+        return record_source(manifest, None);
+    };
+    manifest.shift_remove("source");
+    manifest.insert("channel".to_string(), json!(channel));
+    if channel == CHANNEL_NPM {
+        let user_agent = std::env::var("npm_config_user_agent").ok();
+        let runner = npm_runner(user_agent.as_deref());
+        manifest.insert("runner".to_string(), json!(runner));
+    } else {
+        manifest.shift_remove("runner");
+    }
+    Ok(())
+}
+
+/// The channel installed.json records, "" when none is.
+fn recorded_channel(manifest: &Map<String, Value>) -> &str {
+    manifest.get("channel").and_then(Value::as_str).unwrap_or("")
+}
+
+/// True when installed.json says Homebrew installed the program.
+pub fn installed_from_homebrew() -> bool {
+    let manifest = read_manifest();
+    recorded_channel(&manifest) == CHANNEL_BREW
+}
+
+/// True when installed.json names a package manager to update through.
+pub fn installed_from_a_package() -> bool {
+    let manifest = read_manifest();
+    let channel = recorded_channel(&manifest);
+    channel == CHANNEL_BREW || channel == CHANNEL_NPM
+}
+
 /// An unknown profile stops it before anything changes.
 pub enum ToolChoice {
     Skip,
@@ -506,7 +597,9 @@ pub fn install(source: Option<&Path>, tools: ToolChoice, profile_name: Option<&s
     changed_settings(current.clone(), read_manifest(), &config, force_profile, "")?;
     config::save_config(&config)?;
     let mut manifest = read_manifest();
-    record_source(&mut manifest, source)?;
+    let running = std::env::current_exe()?;
+    record_origin(&mut manifest, source, &running)?;
+    let from_homebrew = recorded_channel(&manifest) == CHANNEL_BREW;
     // A profile chosen by name is applied whole, its advisor too.
     let asks_about_advisor = terminal && !force_profile;
     let mut owner_wants_advisor = false;
@@ -532,7 +625,14 @@ pub fn install(source: Option<&Path>, tools: ToolChoice, profile_name: Option<&s
     let settings = settings_file::load(&paths::settings_path())?;
     let rtk_filters = settings_file::has_rtk_hook(&settings);
     let settings_summary = update_settings(settings, &config, force_profile, &binary)?;
-    let path_warning = link_bin(&binary)?;
+    // Homebrew's own bin folder is on PATH: our link would shadow it there, and after a
+    // `brew upgrade` the old copy would then reinstall itself.
+    let path_warning = if from_homebrew {
+        unlink_bin()?;
+        None
+    } else {
+        link_bin(&binary)?
+    };
     let old_app = remove_old_app()?;
     let mut warnings = Vec::new();
     if let Some(warning) = path_warning {
@@ -937,16 +1037,40 @@ fn recorded_checkout(manifest: &Map<String, Value>) -> Option<PathBuf> {
     Some(checkout)
 }
 
+/// The refusal that names the package manager's own update, None when no package manager
+/// installed the program.
+fn package_update_command(manifest: &Map<String, Value>) -> Option<String> {
+    let channel = recorded_channel(manifest);
+    if channel == CHANNEL_BREW {
+        let text = "Result: claude-shield came from Homebrew. To update, run `brew upgrade claude-shield`, then `claude-shield install`.";
+        return Some(text.to_string());
+    }
+    if channel != CHANNEL_NPM {
+        return None;
+    }
+    let runner = manifest.get("runner").and_then(Value::as_str).unwrap_or("npm");
+    let command = npm_run_command(runner);
+    let text = format!("Result: claude-shield came from npm. To update, run `{command} {NPM_PACKAGE}@latest install`.");
+    Some(text)
+}
+
 /// The checkout and cargo are checked before anything changes; a failed build leaves the
 /// installed program as it was.
 pub fn update(with_tools: bool) -> Result<i32> {
     if !system::exists(&paths::manifest_path()) {
-        progress::refusal("Result: no install found. Run ./install.sh from a claude-shield checkout first.");
+        progress::refusal("Result: no install found. Run `claude-shield install` first.");
         return Ok(1);
     }
     let manifest = read_manifest();
+    if let Some(command) = package_update_command(&manifest) {
+        progress::refusal(&command);
+        return Ok(1);
+    }
     let Some(checkout) = recorded_checkout(&manifest) else {
-        progress::refusal("Result: this install has no checkout to update from. Run ./install.sh from a new claude-shield checkout.");
+        let text = format!(
+            "Result: this install has no checkout to update from. Download the latest release from {RELEASES_URL} and run its `claude-shield install`, or run ./install.sh from a new checkout."
+        );
+        progress::refusal(&text);
         return Ok(1);
     };
     let Some(cargo) = system::which("cargo") else {

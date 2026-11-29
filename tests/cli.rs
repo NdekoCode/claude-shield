@@ -196,7 +196,7 @@ mod doctor_test {
         assert_eq!(after.code, 1, "{}", after.stdout);
         let shown = program.display();
         let fail_line = format!(
-            "[FAIL] The program {shown} is missing, so the hooks do nothing. Run ./install.sh from your claude-shield checkout."
+            "[FAIL] The program {shown} is missing, so the hooks do nothing. Run `claude-shield install`."
         );
         assert!(after.stdout.contains(&fail_line), "{}", after.stdout);
     }
