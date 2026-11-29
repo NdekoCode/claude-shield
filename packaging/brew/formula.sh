@@ -25,19 +25,17 @@ for found in "$mac_arm" "$mac_intel" "$linux_arm" "$linux_intel"; do
   fi
 done
 
-# Homebrew reads the version from a release URL (.../v1.2.3/...), and `brew audit` refuses a
-# version line it can read there. The archive names carry no version, so other URLs need it.
-version_line="  version \"$version\"
-"
-case "$base" in
-  */v"$version") version_line="" ;;
-esac
-
+# The formula always names its version. Homebrew reads "64-apple-darwin" and
+# "64-unknown-linux-musl" from the x86_64 archive URLs, even under .../v1.2.3/, so without this
+# line an Intel install lands under that name and never upgrades. `brew audit --strict` calls the
+# line redundant on Apple silicon, where the URL does give the version; taps are not audited.
 cat <<FORMULA
 class ClaudeShield < Formula
   desc "Token-saving guardrails and multi-session runs for Claude Code"
   homepage "https://github.com/NdekoCode/claude-shield"
-${version_line}  license "MIT"
+  # Homebrew reads "64-apple-darwin" from the x86_64 archive names, so the version is named here.
+  version "$version"
+  license "MIT"
 
   on_macos do
     on_arm do
